@@ -4,19 +4,28 @@ OVERPASS = "https://overpass-api.de/api/interpreter"
 
 def query(cc, tags, limit=400):
     parts = "".join(f'nwr["{k}"="{v}"]["website"](area.a);nwr["{k}"="{v}"]["contact:website"](area.a);' for k, v in tags)
-    return f'[out:json][timeout:120];area["ISO3166-1"="{cc}"][admin_level=2]->.a;({parts});out tags center {limit};'
+    return f'[out:json][timeout:180];area["ISO3166-1"="{cc}"][admin_level=2]->.a;({parts});out tags center {limit};'
 
 # Overpass refuses browser-like and library User-Agents with 406 (seen 30 Dec); it wants a plain app name with a contact page.
 OVERPASS_UA = "bslabs-global-leads/1.0 (+https://webdevdesignz.com)"
 
+MIRRORS = [OVERPASS, "https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter"]
+
 def fetch(cc, tags, limit=400, s=None):
+    """Free public map servers: back off when busy (429/504), then try the other free mirrors."""
     import time
-    s = s or session()
-    for i in range(3):
-        r = s.post(OVERPASS, data={"data": query(cc, tags, limit)}, timeout=180, headers={"User-Agent": OVERPASS_UA})
-        if r.status_code in (429, 504) and i < 2: time.sleep(20 * (i + 1)); continue
-        r.raise_for_status()
-        return parse(r.json(), cc)
+    s = s or session(); last = None
+    for url in MIRRORS:
+        for i in range(4):
+            try:
+                r = s.post(url, data={"data": query(cc, tags, limit)}, timeout=200, headers={"User-Agent": OVERPASS_UA})
+            except Exception as e:
+                last = e; time.sleep(15 * (i + 1)); continue
+            if r.status_code in (429, 502, 503, 504):
+                last = Exception(f"{r.status_code} busy"); time.sleep(30 * (i + 1)); continue
+            r.raise_for_status()
+            return parse(r.json(), cc)
+    raise last or Exception("map servers unavailable")
 
 def parse(js, cc):
     out, seen = [], set()

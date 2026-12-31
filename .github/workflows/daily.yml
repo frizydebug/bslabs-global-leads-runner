@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       shards:  { description: "Parallel parts (1-16)", default: "16" }
-      minutes: { description: "Reading time per part", default: "90" }
+      minutes: { description: "Reading time per part", default: "150" }
 permissions: { contents: read }
 concurrency: { group: global-leads, cancel-in-progress: false }
 jobs:
@@ -26,7 +26,7 @@ jobs:
   collect:
     needs: plan
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 200
     strategy: { fail-fast: false, max-parallel: 16, matrix: { shard: "${{ fromJSON(needs.plan.outputs.list) }}" } }
     steps:
       - uses: actions/checkout@v4
@@ -35,7 +35,7 @@ jobs:
         with: { python-version: "3.12" }
       - run: pip install -q requests beautifulsoup4 dnspython gender-guesser pynacl
       - name: Read company sites and seal the results (counts only)
-        env: { SHARD: "${{ matrix.shard }}", N: "${{ needs.plan.outputs.n }}", MIN: "${{ inputs.minutes || '90' }}" }
+        env: { SHARD: "${{ matrix.shard }}", N: "${{ needs.plan.outputs.n }}", MIN: "${{ inputs.minutes || '150' }}" }
         run: python3 -m runner.shard --shard "$SHARD" --shards "$N" --minutes "$MIN" --workers 48 --sealed "parts/shard-$(printf %02d $SHARD).bin"
       - uses: actions/upload-artifact@v4
         with: { name: "part-${{ matrix.shard }}", path: parts/, retention-days: 2, if-no-files-found: ignore }
