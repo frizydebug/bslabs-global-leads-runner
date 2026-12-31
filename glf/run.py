@@ -134,7 +134,7 @@ def main():
             if r.get("email"): r["email_check"] = "Waiting for the Mac address check"
         write_csv(out / "verify_request.csv", ["lead_id", "email"], [[r["lead_id"], r["email"]] for r in leads if r.get("email")])
     (out / "leads.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in leads))
-    (out / "excluded.json").write_text(json.dumps(excl, ensure_ascii=False, default=str)[:2_000_000])
+    (out / "excluded.json").write_text(json.dumps(excl, ensure_ascii=False, default=str))
     (out / "qa_sample.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in random.sample(leads, min(len(leads), 20))))
     (out / "sheet_rows.json").write_text(json.dumps([sheet_row(r) for r in leads], ensure_ascii=False))
     write_csv(out / "crm_import.csv", CRM_COLS, [[r.get("lead_id"), r.get("company"), r.get("contact_name"), r.get("contact_role"), r.get("email"), r.get("email_kind"),
