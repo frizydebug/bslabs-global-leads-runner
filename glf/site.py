@@ -3,6 +3,11 @@ printed emails, named decision makers, and signs that they need an AI agent or a
 Read-only: never submits a form or sends an enquiry."""
 import re, datetime, urllib.parse
 from bs4 import BeautifulSoup
+try:
+    import lxml  # noqa: F401  about 3-5x less CPU per page than the built-in parser, so more sites fit in the free tier
+    PARSER = "lxml"
+except ImportError:
+    PARSER = "html.parser"
 from .names import is_person_name
 from .common import polite_get, domain, base_domain, SKIP_MAIL, ROLE_JUNK, FREE_MAIL
 
@@ -35,13 +40,13 @@ TITLE_RE = re.compile(r"(managing partner|managing director|founder|co-founder|o
 NAME_RE = re.compile(r"\b(?:Dr\.?|Dra\.?|Mr\.?|Mrs\.?|Ms\.?|Me|Maître|Dott\.?(?:ssa)?)?\s*([A-ZÀ-Ý][a-zà-ÿ'’-]+(?:\s+(?:de |da |van |von |del |di |le |la )?[A-ZÀ-Ý][a-zà-ÿ'’-]+){1,3})")
 
 def _text(html):
-    soup = BeautifulSoup(html, "html.parser")
+    soup = BeautifulSoup(html, PARSER)
     for t in soup(["script", "style", "noscript"]): t.decompose()
     return soup, " ".join(soup.get_text(" ").split())
 
 def emails_from(html, text, site_dom):
     found = set(m.group(0).strip(".").lower() for m in EMAIL_RE.finditer(text))
-    for a in BeautifulSoup(html, "html.parser").select('a[href^="mailto:"]'):
+    for a in BeautifulSoup(html, PARSER).select('a[href^="mailto:"]'):
         found.add(urllib.parse.unquote(a["href"][7:].split("?")[0]).strip().lower())
     good = []
     for e in found:
@@ -116,7 +121,7 @@ def inspect(cand, s, max_pages=6):
     if site_dom != cand["domain"] and base_domain(site_dom) != base_domain(cand["domain"]):
         cand["note"] = f"redirects to {site_dom}"
     pages = [(final, home.text)]
-    soup = BeautifulSoup(home.text, "html.parser")
+    soup = BeautifulSoup(home.text, PARSER)
     links = []
     for a in soup.find_all("a", href=True):
         u = urllib.parse.urljoin(final, a["href"]).split("#")[0]
