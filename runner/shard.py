@@ -41,6 +41,14 @@ def main():
         dest = Path(a.data) / "handoff" / "raw" / day.isoformat(); dest.mkdir(parents=True, exist_ok=True)
         if n: shutil.copy(out / "leads.jsonl", dest / f"shard-{a.shard:02d}-leads.jsonl")
         if ex: shutil.copy(out / "excluded.json", dest / f"shard-{a.shard:02d}-excluded.json")
-    print(json.dumps({"shard": a.shard, "countries": len(mine), "exit": rc, "leads": n, "excluded": ex, "sites_read": n + ex}))
+    # reasons only (no names, sites or addresses): digits and URLs are stripped so public logs carry nothing about a business
+    import re, collections
+    why = collections.Counter()
+    if ex:
+        for e in json.loads((out / "excluded.json").read_text() or "[]"):
+            r = re.sub(r"https?://\S+|\(.*?\)|[\w.+-]+@[\w.-]+", "", str(e.get("reason", "")))
+            why[re.sub(r"\d{4,}", "#", r)[:70].strip()] += 1
+    print(json.dumps({"shard": a.shard, "countries": len(mine), "exit": rc, "leads": n, "excluded": ex, "sites_read": n + ex,
+                      "why_excluded": dict(why.most_common(8))}))
 
 if __name__ == "__main__": main()
