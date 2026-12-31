@@ -74,7 +74,7 @@ def fetch_parts(D):
     import base64, gzip, tempfile
     tmp = Path(tempfile.mkdtemp())
     if subprocess.run(["git", "clone", "-q", "--depth", "1", "-b", "results", RUNNER, str(tmp / "r")], capture_output=True).returncode: return None
-    parts = sorted((tmp / "r" / "results" / D).glob("shard-*.bin"))
+    parts = sorted((tmp / "r" / "results" / D).glob("*.bin"))
     if not parts: return None
     keyf = Path(os.environ.get("GL_DEPLOY_KEY", "/secrets/deploy_key"))
     if not keyf.exists(): keyf = Path.home() / ".ssh" / "gl_deploy_key"
@@ -91,7 +91,7 @@ def fetch_parts(D):
     out = tmp / "parts"; out.mkdir()
     for f in parts:
         data = json.loads(gzip.decompress(box.decrypt(f.read_bytes())))
-        stem = f.stem  # shard-07
+        stem = "shard-" + f.stem.replace("shard-", "")  # r12-shard-07.bin -> shard-r12-07 (merge reads shard-*)
         (out / f"{stem}-leads.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in data.get("leads", [])))
         (out / f"{stem}-excluded.json").write_text(json.dumps(data.get("excluded", []), ensure_ascii=False))
     return out

@@ -27,7 +27,7 @@ def main():
     log = open(out.parent / f"gl-shard-{a.shard}.log", "w")      # stays on the runner, never printed
     cmd = [sys.executable, "-m", "glf.run", "--lane", "B", "--countries", ",".join(mine), "--segments", ",".join(s["id"] for s in segs["segments"]),
            "--per", "0", "--workers", str(a.workers), "--minutes", str(a.minutes), "--pair-limit", str(a.pair_limit),
-           "--verify-via", "mac", "--known", str(Path(a.data) / "known") if a.data else "/nonexistent", "--out", str(out), "--id-tag", f"{a.shard:02d}"]
+           "--verify-via", "mac", "--known", str(Path(a.data) / "known") if a.data else "/nonexistent", "--out", str(out), "--id-tag", f"R{os.environ.get('GITHUB_RUN_NUMBER', '0')}-{a.shard:02d}"]
     rc = subprocess.run(cmd, cwd=CODE, stdout=log, stderr=log, env={**os.environ, "PYTHONPATH": str(CODE)}).returncode
     n = sum(1 for l in open(out / "leads.jsonl") if l.strip()) if (out / "leads.jsonl").exists() else 0
     ex = len(json.loads((out / "excluded.json").read_text() or "[]")) if (out / "excluded.json").exists() else 0

@@ -47,13 +47,17 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { path: dl, merge-multiple: true }
-      - name: Publish the sealed parts on the results branch
-        env: { DAY: "${{ needs.plan.outputs.day }}", TOKEN: "${{ github.token }}" }
+      - name: Publish the sealed parts on the results branch (kept 3 days)
+        env: { DAY: "${{ needs.plan.outputs.day }}", TOKEN: "${{ github.token }}", RUN: "${{ github.run_number }}" }
         run: |
           set -e
-          mkdir -p "pub/results/$DAY"; cp dl/*.bin "pub/results/$DAY/" 2>/dev/null || true
-          echo "parts: $(ls pub/results/$DAY | wc -l)"
-          cd pub; git init -q -b results; git config user.name global-leads-runner; git config user.email global-leads-runner@users.noreply.github.com
-          git add -A; git commit -qm "sealed results $DAY"
-          git push -q -f "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" results
+          U="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git clone -q --depth 1 -b results "$U" pub 2>/dev/null || { mkdir pub; cd pub; git init -q -b results; cd ..; }
+          cd pub; mkdir -p "results/$DAY"
+          for f in ../dl/*.bin; do [ -e "$f" ] && cp "$f" "results/$DAY/r${RUN}-$(basename "$f")"; done
+          for d in results/*/; do [ "$(basename "$d")" \< "$(date -u -d '3 days ago' +%F)" ] && git rm -rq "$d" 2>/dev/null || true; done
+          echo "parts today: $(ls results/$DAY | wc -l)"
+          git config user.name global-leads-runner; git config user.email global-leads-runner@users.noreply.github.com
+          git add -A; git commit -qm "sealed results $DAY run $RUN" || true
+          git push -q "$U" HEAD:results
           echo published
