@@ -1,0 +1,39 @@
+"""One parallel part of the daily GitHub run (owner, 31 Dec: GitHub Actions, public code, ~100,000 companies a run).
+Reads its share of countries x business types from free map data, reads each company's own site (24-48 at once, robots.txt respected,
+a few pages per site), applies checks 1-4, 6 and 7, and writes its leads into the PRIVATE data repo under handoff/raw/<date>/.
+Prints counts only: GitHub run logs of a public repo are public, so no company, name or address ever goes to stdout/stderr.
+python3 -m runner.shard --shard 3 --shards 16 --data /path/to/private-repo --minutes 150 --workers 48"""
+import argparse, datetime, json, os, subprocess, sys, shutil
+from pathlib import Path
+from zoneinfo import ZoneInfo
+CODE = Path(__file__).resolve().parent.parent
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--shard", type=int, required=True); ap.add_argument("--shards", type=int, required=True)
+    ap.add_argument("--data", required=True); ap.add_argument("--minutes", type=float, default=150)
+    ap.add_argument("--workers", type=int, default=48); ap.add_argument("--pair-limit", type=int, default=2500)
+    a = ap.parse_args()
+    cfg = json.loads((CODE / "config/countries.json").read_text()); segs = json.loads((CODE / "config/segments.json").read_text())
+    countries = sorted(k for k, v in cfg.items() if not k.startswith("_") and v.get("laneB"))
+    day = datetime.datetime.now(ZoneInfo("Asia/Dubai")).date()
+    # each part gets every Nth country (rotated daily so the order changes), and all business types
+    rot = day.toordinal() % len(countries); countries = countries[rot:] + countries[:rot]
+    mine = countries[a.shard::a.shards]
+    if not mine: print(json.dumps({"shard": a.shard, "countries": 0})); return
+    out = Path(os.environ.get("RUNNER_TEMP", "/tmp")) / f"gl-shard-{a.shard}"
+    shutil.rmtree(out, ignore_errors=True)
+    log = open(out.parent / f"gl-shard-{a.shard}.log", "w")      # stays on the runner, never printed
+    cmd = [sys.executable, "-m", "glf.run", "--lane", "B", "--countries", ",".join(mine), "--segments", ",".join(s["id"] for s in segs["segments"]),
+           "--per", "0", "--workers", str(a.workers), "--minutes", str(a.minutes), "--pair-limit", str(a.pair_limit),
+           "--verify-via", "mac", "--known", str(Path(a.data) / "known"), "--out", str(out), "--id-tag", f"{a.shard:02d}"]
+    rc = subprocess.run(cmd, cwd=CODE, stdout=log, stderr=log, env={**os.environ, "PYTHONPATH": str(CODE)}).returncode
+    dest = Path(a.data) / "handoff" / "raw" / day.isoformat(); dest.mkdir(parents=True, exist_ok=True)
+    n = ex = 0
+    if (out / "leads.jsonl").exists():
+        shutil.copy(out / "leads.jsonl", dest / f"shard-{a.shard:02d}-leads.jsonl"); n = sum(1 for l in open(out / "leads.jsonl") if l.strip())
+    if (out / "excluded.json").exists():
+        shutil.copy(out / "excluded.json", dest / f"shard-{a.shard:02d}-excluded.json"); ex = len(json.loads((out / "excluded.json").read_text() or "[]"))
+    print(json.dumps({"shard": a.shard, "countries": len(mine), "exit": rc, "leads": n, "excluded": ex, "sites_read": n + ex}))
+
+if __name__ == "__main__": main()

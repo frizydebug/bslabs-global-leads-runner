@@ -1,0 +1,93 @@
+name: global-leads
+run-name: global leads ${{ github.event_name }}
+# Daily BSLabs global lead finder (owner, 31 Dec: GitHub Actions on a public repo, ~100,000 companies a run).
+# This repo holds code only. Leads, lead lists and results live in the PRIVATE repo frizydebug/bslabs-global-leads.
+# No secret is stored here: runs get a short-lived Google credential (keyless, OIDC) that only this repo's main branch,
+# on a schedule or a manual start by the owner, can use. Logs are public, so every step prints counts only.
+on:
+  schedule: [{ cron: "13 5 * * *" }]          # 09:13 Dubai
+  workflow_dispatch:
+    inputs:
+      shards:  { description: "Parallel parts (1-16)", default: "16" }
+      minutes: { description: "Reading time per part", default: "90" }
+permissions: { contents: read, id-token: write }
+concurrency: { group: global-leads, cancel-in-progress: false }
+env:
+  WIF_PROVIDER: projects/207131984310/locations/global/workloadIdentityPools/github/providers/runner
+  WIF_SA: global-leads-job@project-e51f3b7b-a4f3-4d36-8c6.iam.gserviceaccount.com
+  DATA_REPO: frizydebug/bslabs-global-leads
+jobs:
+  plan:
+    if: github.repository_owner == 'frizydebug' && (github.event_name == 'schedule' || github.actor == github.repository_owner)
+    runs-on: ubuntu-latest
+    outputs: { list: "${{ steps.p.outputs.list }}", n: "${{ steps.p.outputs.n }}" }
+    steps:
+      - id: p
+        env: { N: "${{ inputs.shards || '16' }}" }
+        run: |
+          echo "$N" | grep -Eq '^([1-9]|1[0-6])$' || { echo "shards must be 1-16"; exit 1; }
+          echo "n=$N" >> "$GITHUB_OUTPUT"
+          echo "list=$(seq -s, 0 $((N-1)) | sed 's/^/[/; s/$/]/')" >> "$GITHUB_OUTPUT"
+  collect:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    strategy: { fail-fast: false, max-parallel: 16, matrix: { shard: "${{ fromJSON(needs.plan.outputs.list) }}" } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q requests beautifulsoup4 dnspython gender-guesser
+      - uses: google-github-actions/auth@v2
+        with: { workload_identity_provider: "${{ env.WIF_PROVIDER }}", service_account: "${{ env.WIF_SA }}" }
+      - name: Fetch the private data repo (lead lists for duplicate checks)
+        run: |
+          set -e
+          install -m 600 /dev/null "$RUNNER_TEMP/k"
+          gcloud secrets versions access latest --secret gl-deploy-key --project project-e51f3b7b-a4f3-4d36-8c6 > "$RUNNER_TEMP/k" 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/k -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          git clone -q --depth 1 "git$(printf '\100')github.com:$DATA_REPO.git" "$RUNNER_TEMP/data" 2>/dev/null
+      - name: Read company sites (counts only)
+        env: { SHARD: "${{ matrix.shard }}", N: "${{ needs.plan.outputs.n }}", MIN: "${{ inputs.minutes || '90' }}" }
+        run: python3 -m runner.shard --shard "$SHARD" --shards "$N" --minutes "$MIN" --workers 48 --data "$RUNNER_TEMP/data"
+      - name: Save this part's leads to the private repo
+        env: { SHARD: "${{ matrix.shard }}" }
+        run: |
+          cd "$RUNNER_TEMP/data"
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/k -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          git config user.name global-leads-runner; git config user.email global-leads-runner@users.noreply.github.com
+          D=$(TZ=Asia/Dubai date +%F); mkdir -p "handoff/raw/$D"; cp "$RUNNER_TEMP/gl-shard-$SHARD.log" "handoff/raw/$D/shard-$(printf %02d $SHARD).log" 2>/dev/null || true
+          git add handoff/raw >/dev/null 2>&1 || true
+          git diff --cached --quiet && { echo "nothing to save"; exit 0; }
+          git commit -qm "Global leads raw part $SHARD"
+          for i in 1 2 3 4 5 6 7 8; do git pull -q --rebase >/dev/null 2>&1; git push -q >/dev/null 2>&1 && { echo saved; exit 0; }; sleep $((RANDOM % 20 + 5)); done
+          echo "could not save part $SHARD"; exit 1
+  merge:
+    needs: [plan, collect]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -q requests beautifulsoup4 dnspython cryptography google-auth gender-guesser
+      - uses: google-github-actions/auth@v2
+        with: { workload_identity_provider: "${{ env.WIF_PROVIDER }}", service_account: "${{ env.WIF_SA }}" }
+      - name: Join the parts, QA sample, one bulk address-check request, write the sheet and CRM file (counts only)
+        run: |
+          set -e
+          install -m 600 /dev/null "$RUNNER_TEMP/k"
+          gcloud secrets versions access latest --secret gl-deploy-key --project project-e51f3b7b-a4f3-4d36-8c6 > "$RUNNER_TEMP/k" 2>/dev/null
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/k -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          git clone -q --depth 1 "git$(printf '\100')github.com:$DATA_REPO.git" "$RUNNER_TEMP/data" 2>/dev/null
+          cd "$RUNNER_TEMP/data"; git config user.name global-leads-runner; git config user.email global-leads-runner@users.noreply.github.com
+          D=$(TZ=Asia/Dubai date +%F)
+          export GL_DATA="$RUNNER_TEMP/data" GL_SHARDS_DIR="$RUNNER_TEMP/data/handoff/raw/$D" SHEET_ID="$(cat config/sheet_id 2>/dev/null)"
+          rc=0; PYTHONPATH="$GITHUB_WORKSPACE" python3 -m cloud.job --mode all > "$RUNNER_TEMP/merge.log" 2>&1 || rc=$?
+          mkdir -p logs; cp "$RUNNER_TEMP/merge.log" "logs/$D-merge.log"      # private repo only; never printed here
+          git add logs >/dev/null 2>&1; git commit -qm "Global leads merge log $D" >/dev/null 2>&1 || true
+          for i in 1 2 3 4 5; do git pull -q --rebase >/dev/null 2>&1; git push -q >/dev/null 2>&1 && break; sleep 10; done
+          [ "$rc" = 0 ] && echo "merge ok" || { echo "merge failed (log saved in the private repo)"; exit 1; }

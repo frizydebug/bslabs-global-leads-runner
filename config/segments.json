@@ -1,0 +1,25 @@
+{
+ "_note": "Pitch order: AI agents that do real work first (owner, 30 Dec). osm = OpenStreetMap tag filters used by the Overpass query.",
+ "segments": [
+  {"id":"dental","name":"AI agent: dental clinics","page":"https://webdevdesignz.com/ai-agents/dental-clinics","osm":[["amenity","dentist"],["healthcare","dentist"]],"roles":["owner","principal","practice manager","clinical director","director","propriétaire","titular","titolare","eigenaar","diretor","dueño"]},
+  {"id":"clinic","name":"AI agent: clinic receptionist","page":"https://webdevdesignz.com/ai-agents/receptionist-clinics","osm":[["amenity","clinic"],["healthcare","physiotherapist"],["amenity","veterinary"]],"roles":["owner","medical director","clinic manager","director"]},
+  {"id":"law","name":"AI agent: law firms","page":"https://webdevdesignz.com/ai-agents/law-firms","osm":[["office","lawyer"]],"roles":["managing partner","founder","partner","practice manager","director","associé","socio"]},
+  {"id":"accounting","name":"AI agent: accounting firms","page":"https://webdevdesignz.com/ai-agents/accounting-firms","osm":[["office","accountant"],["office","tax_advisor"]],"roles":["owner","managing partner","director","partner"]},
+  {"id":"realestate","name":"AI agent: real estate agencies","page":"https://webdevdesignz.com/ai-agents/real-estate","osm":[["office","estate_agent"]],"roles":["broker","owner","managing director","director","gérant","founder"]},
+  {"id":"property","name":"AI agent: property management","page":"https://webdevdesignz.com/ai-agents/property-management","osm":[["office","property_management"]],"roles":["owner","director","operations manager"]},
+  {"id":"hotel","name":"AI agent: hotels","page":"https://webdevdesignz.com/ai-agents/hotels","osm":[["tourism","hotel"],["tourism","guest_house"]],"roles":["owner","general manager","reservations manager"]},
+  {"id":"insurance","name":"AI agent: insurance brokers","page":"https://webdevdesignz.com/ai-agents/insurance-brokers","osm":[["office","insurance"]],"roles":["principal","owner","broker"]},
+  {"id":"cars","name":"AI agent: car dealerships","page":"https://webdevdesignz.com/ai-agents/car-dealerships","osm":[["shop","car"]],"roles":["dealer principal","general manager","owner","sales manager"]},
+  {"id":"salon","name":"AI receptionist: salons","page":"https://webdevdesignz.com/ai-agents/receptionist-salons","osm":[["shop","hairdresser"],["shop","beauty"]],"roles":["owner","salon manager"]},
+  {"id":"restaurant","name":"AI voice agent: restaurants","page":"https://webdevdesignz.com/ai-agents/voice-agent-restaurants","osm":[["amenity","restaurant"]],"roles":["owner","general manager"]}
+ ],
+ "fallback_pages": {
+  "website": "https://webdevdesignz.com/website-redesign",
+  "rescue": "https://webdevdesignz.com/website-rescue",
+  "chatbot": "https://webdevdesignz.com/ai-chatbot-development",
+  "automation": "https://webdevdesignz.com/workflow-automation",
+  "mvp": "https://webdevdesignz.com/mvp-development",
+  "design": "https://webdevdesignz.com/ux-ui-design"
+ },
+ "competitors": ["devigntech.com","zuvitech.com","listoapp.cl","paradoxlabs.site","onicode.dev","lyncecode.com","caude.nl","webdevdesignz.com","bslabsdesign.co.uk"]
+}

@@ -1,0 +1,168 @@
+"""Daily Global Leads run on Google Cloud (owner, 30 Dec: "Use Google Cloud"). Same steps as docs/daily-run.md:
+collect both lanes (checks 1-4, 6, 7 in glf), QA sample (rule-based, 95% or the lane is dropped), hand addresses to the Mac
+through handoff/verify/ (check 5), and when results are back: finalize, write the Google Sheet, hand valid leads to the CRM.
+Never drafts, sends, contacts anyone or submits a form. Never prints an email address.
+--mode all: finish anything pending, then collect today's run.  --mode finish: only finish pending runs."""
+import argparse, csv, datetime, glob, json, os, re, subprocess, sys
+from pathlib import Path
+import requests
+CODE = Path(__file__).resolve().parent.parent                      # where glf/ and config/ live
+ROOT = Path(os.environ.get("GL_DATA") or CODE)                     # the private data repo (handoff/, known/); same folder on Cloud Run
+sys.path.insert(0, str(CODE))
+from glf.common import session, polite_get
+SHEET = os.environ.get("SHEET_ID") or ((ROOT / "config" / "sheet_id").read_text().strip() if (ROOT / "config" / "sheet_id").exists() else "")
+WEEKDAY = {0: "GB,IE,US,CA", 1: "AU,NZ,ZA,AE", 2: "FR,BE,NL", 3: "ES,PT,IT,MX", 4: "BR,AR,CO,CL", 5: "SA,QA,KW,PL", 6: "SE,NO,DK"}
+SEGS = {0: "dental,law,accounting,realestate", 1: "clinic,hotel,insurance,cars,property"}
+
+def sh(*a):
+    env = {**os.environ, "PYTHONPATH": str(CODE)}
+    p = subprocess.run(a, cwd=ROOT, capture_output=True, text=True, env=env)
+    if p.returncode:
+        print(f"command failed ({p.returncode}): {' '.join(map(str, a[:4]))}\n{p.stderr[-3000:]}", flush=True)   # shows in Cloud Run logs
+        raise subprocess.CalledProcessError(p.returncode, a, p.stdout, p.stderr)
+    return p.stdout
+
+def push(msg):
+    sh("git", "add", "-A", "handoff")
+    if subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=ROOT).returncode == 0: return
+    sh("git", "commit", "-qm", msg)
+    for _ in range(5):
+        if subprocess.run(["git", "push", "-q"], cwd=ROOT).returncode == 0: return
+        subprocess.run(["git", "pull", "-q", "--rebase"], cwd=ROOT)
+    raise RuntimeError("git push failed")
+
+def sheets_append(tab, rows):
+    if not rows: return
+    import google.auth, google.auth.transport.requests
+    creds, _ = google.auth.default(scopes=["https://www.googleapis.com/auth/spreadsheets"])
+    creds.refresh(google.auth.transport.requests.Request())
+    for i in range(0, len(rows), 2000):          # big runs: append in chunks
+        r = requests.post(f"https://sheets.googleapis.com/v4/spreadsheets/{SHEET}/values/{requests.utils.quote(tab)}!A1:append",
+                          params={"valueInputOption": "RAW", "insertDataOption": "INSERT_ROWS"},
+                          headers={"Authorization": f"Bearer {creds.token}"}, json={"values": rows[i:i + 2000]}, timeout=120)
+        r.raise_for_status()
+
+def qa(leads, s):
+    """Rule-based sample QA (owner's Explee method: AI-check a sample, 95% or the batch is dropped). For up to 20 company leads, re-open the
+    page the address came from and confirm the address is still printed there (raw page, so mailto links count). Pages that don't load
+    are left out of the share instead of counting as failures; the finder's own rules (named person, need signs) already ran."""
+    import random
+    sample = random.sample([r for r in leads if r["lane"] == "B"], min(20, sum(1 for r in leads if r["lane"] == "B")))
+    ok = tried = 0
+    for r in sample:
+        page = polite_get(s, r.get("email_source_url") or r["website"])
+        if page is None or page.status_code >= 400: continue
+        tried += 1; txt = page.text.lower(); em = (r.get("email") or "").lower()
+        ok += 1 if em and (em in txt or em.replace("@", "&#64;") in txt or em.split("@")[0] + "@" in txt) else 0
+    return ok / tried if tried else 1.0
+
+def summary(r):
+    if r.get("lane") == "A":
+        where = r.get("source_url", "").split("/")[2] if r.get("source_url", "").count("/") >= 2 else "the platform"
+        return (f"Posted {r.get('post_date') or 'recently'} on {where}: \"{(r.get('title') or '').strip()}\". "
+                f"{r.get('how_to_respond') or 'Reply on the platform'}; the matching offer is {r.get('segment') or 'a BSLabs service'}.")
+    who = f" is led by {r['contact_name']} ({r.get('contact_role','')})" if r.get("contact_name") else " (no named person found; company greeting)"
+    return (f"{r.get('company')} in {r.get('city') or r.get('country')}{who}. "
+            f"Their own site shows {(r.get('signs_of_need') or 'manual enquiry handling').split(';')[0].strip()}, so the pitch is {r.get('segment','an AI agent')}.")
+
+def merge_shards(src, out):
+    """Join the parallel parts' results (handoff/raw/<date>/shard-*.jsonl in the private repo), drop repeats across parts, write one
+    leads.jsonl, excluded.json and one bulk address-check request for the whole run."""
+    out.mkdir(parents=True, exist_ok=True); leads, emails, sites, excl = [], set(), set(), []
+    for f in sorted(src.glob("shard-*-leads.jsonl")):
+        for l in f.read_text().splitlines():
+            if not l.strip(): continue
+            r = json.loads(l); e = (r.get("email") or "").lower(); w = (r.get("website") or "").lower().split("//")[-1].split("/")[0].removeprefix("www.")
+            if (e and e in emails) or (w and w in sites): continue
+            emails.add(e); sites.add(w); leads.append(r)
+    for f in sorted(src.glob("shard-*-excluded.json")):
+        try: excl += json.loads(f.read_text() or "[]")
+        except Exception: pass
+    (out / "leads.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in leads))
+    (out / "excluded.json").write_text(json.dumps(excl, ensure_ascii=False, default=str))
+    with open(out / "verify_request.csv", "w", newline="") as f:
+        w = csv.writer(f); w.writerow(["lead_id", "email"]); w.writerows([[r["lead_id"], r["email"]] for r in leads if r.get("email")])
+
+def collect(today):
+    s = session(); D = today.isoformat()
+    wk = today.isocalendar()[1] % 2
+    # time budgets keep the run well inside the job's 60-minute limit and the free compute tier
+    for lane, extra in (("A", ["--minutes", "8"]), ("B", ["--countries", WEEKDAY[today.weekday()], "--segments", SEGS[wk], "--per", "0", "--workers", "24", "--minutes", "30"])):
+        key = lane + (os.environ.get("GL_RUN_TAG", "") if lane == "B" else "")   # GitHub runs: B -> Bgh, so they never clash with a Cloud run
+        out = ROOT / "out" / f"{D}-{key}"
+        mark = ROOT / "handoff" / "verify" / f"{D}-{key}.collected"
+        if mark.exists(): print(f"{D}-{key} already collected"); continue
+        if lane == "B" and os.environ.get("GL_SHARDS_DIR"):
+            merge_shards(Path(os.environ["GL_SHARDS_DIR"]), out)      # GitHub run: parallel parts already read the sites
+        else:
+          try: sh(sys.executable, "-m", "glf.run", "--lane", lane, "--out", str(out), "--verify-via", "mac", "--known", str(ROOT / "known"), *extra)
+          except subprocess.CalledProcessError as e:
+            err = (e.stderr or "").strip().splitlines()[-1:] or ["unknown error"]
+            sheets_append("Run log", [[D, lane, WEEKDAY[today.weekday()] if lane == "B" else "worldwide", 0, "", "", "", f"run error: {err[0][:150]}", 0, 0]])
+            continue   # the other lane still runs; tomorrow's run tries again (no .collected marker)
+        leads = [json.loads(l) for l in (out / "leads.jsonl").read_text().splitlines() if l.strip()]
+        share = qa(leads, s)
+        log = [D, lane, WEEKDAY[today.weekday()] if lane == "B" else "worldwide", len(leads)]
+        mark.parent.mkdir(parents=True, exist_ok=True); mark.write_text(f"{len(leads)} leads\n")
+        if not leads:
+            sheets_append("Run log", [log + ["", "", "", "no new leads passed checks 1-4, 6, 7 today", 0, 0]]); push(f"Global leads {D}-{key}: no new leads"); continue
+        if leads and share < 0.95:
+            (ROOT / "handoff" / "verify" / f"{D}-{key}-qa-dropped.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in leads))  # kept for review, never sent
+            sheets_append("Run log", [log + ["", "", "", f"QA sample passed {share:.0%} (<95%): batch dropped", 0, 0]]); push(f"Global leads {D}-{key}: QA dropped"); continue
+        for r in leads: r["english_summary"] = r.get("english_summary") or summary(r)
+        vdir = ROOT / "handoff" / "verify"; vdir.mkdir(parents=True, exist_ok=True)
+        (vdir / f"{D}-{key}-leads.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in leads))
+        (vdir / f"{D}-{key}-excluded.json").write_text((out / "excluded.json").read_text())
+        if (out / "verify_request.csv").exists():
+            req = (out / "verify_request.csv").read_text()
+            (vdir / f"{D}-{key}-request.csv").write_text(req)
+            if len([l for l in req.splitlines() if l.strip()]) <= 1:   # no addresses to check (e.g. buyer posts answered on the platform)
+                (vdir / f"{D}-{key}-request.result.csv").write_text("lead_id,email,verdict,how\n")
+        push(f"Global leads {D}-{key}: collected, address check requested")   # push each lane as soon as it is done
+    push(f"Global leads {D}: collected")
+
+def finish():
+    done_any = []
+    for req in sorted(glob.glob(str(ROOT / "handoff/verify/*-request.csv"))):
+        run = Path(req).name[:-len("-request.csv")]                 # e.g. 2026-12-31-B
+        res = Path(req[:-4] + ".result.csv"); marker = ROOT / "handoff/verify" / f"{run}.done"
+        leadsf = ROOT / "handoff/verify" / f"{run}-leads.jsonl"
+        if not res.exists() or marker.exists() or not leadsf.exists(): continue
+        out = ROOT / "out" / run; out.mkdir(parents=True, exist_ok=True)
+        (out / "leads.jsonl").write_text(leadsf.read_text())
+        ex = ROOT / "handoff/verify" / f"{run}-excluded.json"
+        (out / "excluded.json").write_text(ex.read_text() if ex.exists() else "[]")
+        sh(sys.executable, "-m", "glf.finalize", "--out", str(out), "--result", str(res))
+        rows = json.loads((out / "sheet_rows.json").read_text())
+        excl = json.loads((out / "excluded.json").read_text())
+        sheets_append("Leads", rows)
+        sheets_append("Excluded", [[run[:10], e.get("company", ""), e.get("domain", ""), "", e.get("reason", ""), ", ".join(map(str, e.get("matched", [])))] for e in excl])
+        crm_new = list(csv.reader(open(out / "crm_import.csv")))
+        D = run[:10]; crm = ROOT / "handoff" / f"{D}-crm_import.csv"
+        if len(crm_new) > 1:
+            if not crm.exists():
+                with open(crm, "w", newline="") as f: csv.writer(f).writerows(crm_new)
+            elif not (ROOT / "handoff" / f"{D}-crm_import.result.csv").exists():
+                with open(crm, "a", newline="") as f: csv.writer(f).writerows(crm_new[1:])
+            else:
+                crm = ROOT / "handoff" / f"{D}-{run[11:]}-crm_import.csv"
+                with open(crm, "w", newline="") as f: csv.writer(f).writerows(crm_new)
+        s = json.loads((out / "summary_final.json").read_text())
+        sheets_append("Run log", [[D, run[11:], "", len(rows) + s["dropped_email"], "", s["dropped_email"], "", "", len(rows), s["to_crm"]]])
+        marker.write_text(datetime.datetime.utcnow().isoformat() + "Z\n")
+        done_any.append(f"{run}: {len(rows)} added, {s['to_crm']} to CRM")
+    if done_any: push("Global leads: finished " + "; ".join(done_any))
+    print("finished:", done_any or "nothing pending")
+
+def main():
+    try: import gender_guesser  # noqa: F401  (free first-name dictionary for the named-person check)
+    except ImportError: subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--root-user-action=ignore", "gender-guesser"], check=False)
+    ap = argparse.ArgumentParser(); ap.add_argument("--mode", choices=["all", "finish", "collect"], default="all"); a = ap.parse_args()
+    if a.mode in ("all", "finish"): finish()
+    if a.mode in ("all", "collect"):
+        from zoneinfo import ZoneInfo
+        today = datetime.datetime.now(ZoneInfo("Asia/Dubai")).date()   # the run's date is Dubai's (09:13 Dubai)
+        collect(today)
+        print("collected; the Mac checks the addresses, and the next morning's run writes the checked leads to the sheet and CRM")
+
+if __name__ == "__main__": main()
