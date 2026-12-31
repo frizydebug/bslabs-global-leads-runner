@@ -65,16 +65,51 @@ def summary(r):
     return (f"{r.get('company')} in {r.get('city') or r.get('country')}{who}. "
             f"Their own site shows {(r.get('signs_of_need') or 'manual enquiry handling').split(';')[0].strip()}, so the pitch is {r.get('segment','an AI agent')}.")
 
+RUNNER = "https://github.com/frizydebug/bslabs-global-leads-runner.git"
+
+def fetch_parts(D):
+    """Public GitHub run (owner, 31 Dec): its parallel parts are published encrypted on the runner repo's `results` branch.
+    Open them with the key only this job holds (derived from its deploy key, so no extra secret exists) and lay them out like
+    shard files. Returns the folder, or None when there is no run for this date."""
+    import base64, gzip, tempfile
+    tmp = Path(tempfile.mkdtemp())
+    if subprocess.run(["git", "clone", "-q", "--depth", "1", "-b", "results", RUNNER, str(tmp / "r")], capture_output=True).returncode: return None
+    parts = sorted((tmp / "r" / "results" / D).glob("shard-*.bin"))
+    if not parts: return None
+    keyf = Path(os.environ.get("GL_DEPLOY_KEY", "/secrets/deploy_key"))
+    if not keyf.exists(): keyf = Path.home() / ".ssh" / "gl_deploy_key"
+    try:
+        from nacl.public import SealedBox
+        from nacl.signing import SigningKey
+    except ImportError:
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--root-user-action=ignore", "pynacl"], check=False)
+        from nacl.public import SealedBox
+        from nacl.signing import SigningKey
+    from cryptography.hazmat.primitives.serialization import load_ssh_private_key, Encoding, PrivateFormat, NoEncryption
+    seed = load_ssh_private_key(keyf.read_bytes(), None).private_bytes(Encoding.Raw, PrivateFormat.Raw, NoEncryption())
+    box = SealedBox(SigningKey(seed).to_curve25519_private_key())
+    out = tmp / "parts"; out.mkdir()
+    for f in parts:
+        data = json.loads(gzip.decompress(box.decrypt(f.read_bytes())))
+        stem = f.stem  # shard-07
+        (out / f"{stem}-leads.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in data.get("leads", [])))
+        (out / f"{stem}-excluded.json").write_text(json.dumps(data.get("excluded", []), ensure_ascii=False))
+    return out
+
 def merge_shards(src, out):
     """Join the parallel parts' results (handoff/raw/<date>/shard-*.jsonl in the private repo), drop repeats across parts, write one
     leads.jsonl, excluded.json and one bulk address-check request for the whole run."""
+    from glf.dedupe import Known
+    known = Known(ROOT / "known")
     out.mkdir(parents=True, exist_ok=True); leads, emails, sites, excl = [], set(), set(), []
     for f in sorted(src.glob("shard-*-leads.jsonl")):
         for l in f.read_text().splitlines():
             if not l.strip(): continue
             r = json.loads(l); e = (r.get("email") or "").lower(); w = (r.get("website") or "").lower().split("//")[-1].split("/")[0].removeprefix("www.")
             if (e and e in emails) or (w and w in sites): continue
-            emails.add(e); sites.add(w); leads.append(r)
+            emails.add(e); sites.add(w)
+            if known.hit(r.get("website", ""), e): excl.append({**r, "reason": "duplicate (his lists or the engine)"}); continue
+            leads.append(r)
     for f in sorted(src.glob("shard-*-excluded.json")):
         try: excl += json.loads(f.read_text() or "[]")
         except Exception: pass
@@ -88,12 +123,15 @@ def collect(today):
     wk = today.isocalendar()[1] % 2
     # time budgets keep the run well inside the job's 60-minute limit and the free compute tier
     for lane, extra in (("A", ["--minutes", "8"]), ("B", ["--countries", WEEKDAY[today.weekday()], "--segments", SEGS[wk], "--per", "0", "--workers", "24", "--minutes", "30"])):
-        key = lane + (os.environ.get("GL_RUN_TAG", "") if lane == "B" else "")   # GitHub runs: B -> Bgh, so they never clash with a Cloud run
+        parts = None
+        if lane == "B" and not (ROOT / "handoff" / "verify" / f"{D}-Bgh.collected").exists():
+            parts = Path(os.environ["GL_SHARDS_DIR"]) if os.environ.get("GL_SHARDS_DIR") else fetch_parts(D)
+        key = "Bgh" if parts else lane          # GitHub-run files are tagged Bgh, so they never clash with a Cloud run's B files
         out = ROOT / "out" / f"{D}-{key}"
         mark = ROOT / "handoff" / "verify" / f"{D}-{key}.collected"
         if mark.exists(): print(f"{D}-{key} already collected"); continue
-        if lane == "B" and os.environ.get("GL_SHARDS_DIR"):
-            merge_shards(Path(os.environ["GL_SHARDS_DIR"]), out)      # GitHub run: parallel parts already read the sites
+        if parts:
+            merge_shards(parts, out)      # GitHub run: its parallel parts already read the sites
         else:
           try: sh(sys.executable, "-m", "glf.run", "--lane", lane, "--out", str(out), "--verify-via", "mac", "--known", str(ROOT / "known"), *extra)
           except subprocess.CalledProcessError as e:

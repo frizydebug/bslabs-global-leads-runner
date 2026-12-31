@@ -11,7 +11,8 @@ CODE = Path(__file__).resolve().parent.parent
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--shard", type=int, required=True); ap.add_argument("--shards", type=int, required=True)
-    ap.add_argument("--data", required=True); ap.add_argument("--minutes", type=float, default=150)
+    ap.add_argument("--data", default=""); ap.add_argument("--minutes", type=float, default=150)
+    ap.add_argument("--sealed", default="", help="write this part's results here, encrypted (public runs)")
     ap.add_argument("--workers", type=int, default=48); ap.add_argument("--pair-limit", type=int, default=2500)
     a = ap.parse_args()
     cfg = json.loads((CODE / "config/countries.json").read_text()); segs = json.loads((CODE / "config/segments.json").read_text())
@@ -26,14 +27,20 @@ def main():
     log = open(out.parent / f"gl-shard-{a.shard}.log", "w")      # stays on the runner, never printed
     cmd = [sys.executable, "-m", "glf.run", "--lane", "B", "--countries", ",".join(mine), "--segments", ",".join(s["id"] for s in segs["segments"]),
            "--per", "0", "--workers", str(a.workers), "--minutes", str(a.minutes), "--pair-limit", str(a.pair_limit),
-           "--verify-via", "mac", "--known", str(Path(a.data) / "known"), "--out", str(out), "--id-tag", f"{a.shard:02d}"]
+           "--verify-via", "mac", "--known", str(Path(a.data) / "known") if a.data else "/nonexistent", "--out", str(out), "--id-tag", f"{a.shard:02d}"]
     rc = subprocess.run(cmd, cwd=CODE, stdout=log, stderr=log, env={**os.environ, "PYTHONPATH": str(CODE)}).returncode
-    dest = Path(a.data) / "handoff" / "raw" / day.isoformat(); dest.mkdir(parents=True, exist_ok=True)
-    n = ex = 0
-    if (out / "leads.jsonl").exists():
-        shutil.copy(out / "leads.jsonl", dest / f"shard-{a.shard:02d}-leads.jsonl"); n = sum(1 for l in open(out / "leads.jsonl") if l.strip())
-    if (out / "excluded.json").exists():
-        shutil.copy(out / "excluded.json", dest / f"shard-{a.shard:02d}-excluded.json"); ex = len(json.loads((out / "excluded.json").read_text() or "[]"))
+    n = sum(1 for l in open(out / "leads.jsonl") if l.strip()) if (out / "leads.jsonl").exists() else 0
+    ex = len(json.loads((out / "excluded.json").read_text() or "[]")) if (out / "excluded.json").exists() else 0
+    if a.sealed:
+        from runner.seal import seal
+        leads = [json.loads(l) for l in (out / "leads.jsonl").read_text().splitlines() if l.strip()] if n else []
+        excl = json.loads((out / "excluded.json").read_text() or "[]") if ex else []
+        Path(a.sealed).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.sealed).write_bytes(seal({"day": day.isoformat(), "shard": a.shard, "leads": leads, "excluded": excl}))
+    elif a.data:
+        dest = Path(a.data) / "handoff" / "raw" / day.isoformat(); dest.mkdir(parents=True, exist_ok=True)
+        if n: shutil.copy(out / "leads.jsonl", dest / f"shard-{a.shard:02d}-leads.jsonl")
+        if ex: shutil.copy(out / "excluded.json", dest / f"shard-{a.shard:02d}-excluded.json")
     print(json.dumps({"shard": a.shard, "countries": len(mine), "exit": rc, "leads": n, "excluded": ex, "sites_read": n + ex}))
 
 if __name__ == "__main__": main()
