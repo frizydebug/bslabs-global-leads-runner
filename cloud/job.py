@@ -118,6 +118,26 @@ def merge_shards(src, out):
     with open(out / "verify_request.csv", "w", newline="") as f:
         w = csv.writer(f); w.writerow(["lead_id", "email"]); w.writerows([[r["lead_id"], r["email"]] for r in leads if r.get("email")])
 
+CHUNK, MAX_PARTS = int(os.environ.get("GL_CHUNK", "150")), int(os.environ.get("GL_MAX_PARTS", "20"))
+
+def write_request(vdir, tag, leads, out=None):
+    (vdir / f"{tag}-leads.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in leads))
+    (vdir / f"{tag}-excluded.json").write_text((out / "excluded.json").read_text() if out and (out / "excluded.json").exists() else "[]")
+    with open(vdir / f"{tag}-request.csv", "w", newline="") as f:
+        w = csv.writer(f); w.writerow(["lead_id", "email"]); w.writerows([[r["lead_id"], r["email"]] for r in leads if r.get("email")])
+
+def release_backlog(D):
+    """Send waiting batches from earlier big runs, up to the free slots (MAX_PARTS minus batches still being checked)."""
+    vdir, bdir = ROOT / "handoff" / "verify", ROOT / "handoff" / "backlog"
+    if not bdir.exists(): return 0
+    busy = sum(1 for f in vdir.glob("*-request.csv") if not Path(str(f)[:-4] + ".result.csv").exists())
+    sent = 0
+    for f in sorted(bdir.glob("*-leads.jsonl"))[: max(0, MAX_PARTS - busy)]:
+        tag = f.name[:-len("-leads.jsonl")]
+        write_request(vdir, tag, [json.loads(l) for l in f.read_text().splitlines() if l.strip()]); f.unlink(); sent += 1
+    if sent: push(f"Global leads: {sent} waiting check batches sent")
+    return sent
+
 def collect(today):
     s = session(); D = today.isoformat()
     wk = today.isocalendar()[1] % 2
@@ -149,6 +169,17 @@ def collect(today):
             sheets_append("Run log", [log + ["", "", "", f"QA sample passed {share:.0%} (<95%): batch dropped", 0, 0]]); push(f"Global leads {D}-{key}: QA dropped"); continue
         for r in leads: r["english_summary"] = r.get("english_summary") or summary(r)
         vdir = ROOT / "handoff" / "verify"; vdir.mkdir(parents=True, exist_ok=True)
+        if len(leads) > CHUNK:
+            # Big run: one bulk request per batch your Mac's checker finishes in one pass (one GitHub runner, ~15 min each),
+            # at most MAX_PARTS at once; the rest waits in handoff/backlog/ and goes out with the next run.
+            parts = [leads[i:i + CHUNK] for i in range(0, len(leads), CHUNK)]
+            bdir = ROOT / "handoff" / "backlog"; bdir.mkdir(parents=True, exist_ok=True)
+            for n, part in enumerate(parts, 1):
+                tag = f"{D}-{key}-p{n:03d}"
+                if n <= MAX_PARTS: write_request(vdir, tag, part, out if n == 1 else None)
+                else: (bdir / f"{tag}-leads.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in part))
+            push(f"Global leads {D}-{key}: {len(leads)} collected, {min(len(parts), MAX_PARTS)} check batches sent, {max(0, len(parts) - MAX_PARTS)} waiting")
+            continue
         (vdir / f"{D}-{key}-leads.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in leads))
         (vdir / f"{D}-{key}-excluded.json").write_text((out / "excluded.json").read_text())
         if (out / "verify_request.csv").exists():
@@ -196,7 +227,7 @@ def main():
     try: import gender_guesser  # noqa: F401  (free first-name dictionary for the named-person check)
     except ImportError: subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--root-user-action=ignore", "gender-guesser"], check=False)
     ap = argparse.ArgumentParser(); ap.add_argument("--mode", choices=["all", "finish", "collect"], default="all"); a = ap.parse_args()
-    if a.mode in ("all", "finish"): finish()
+    if a.mode in ("all", "finish"): finish(); release_backlog(None)
     if a.mode in ("all", "collect"):
         from zoneinfo import ZoneInfo
         today = datetime.datetime.now(ZoneInfo("Asia/Dubai")).date()   # the run's date is Dubai's (09:13 Dubai)
