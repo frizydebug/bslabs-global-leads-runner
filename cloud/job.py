@@ -14,7 +14,7 @@ SHEET = os.environ.get("SHEET_ID") or ((ROOT / "config" / "sheet_id").read_text(
 SEGS = {0: "dental,law,accounting,realestate", 1: "clinic,hotel,insurance,cars,property"}
 
 def sh(*a):
-    env = {**os.environ, "PYTHONPATH": str(CODE)}
+    env = {**os.environ, "PYTHONPATH": str(CODE), "MALLOC_ARENA_MAX": "2"}   # 16 reading threads each grew their own memory pool
     p = subprocess.run(a, cwd=ROOT, capture_output=True, text=True, env=env)
     if p.returncode:
         print(f"command failed ({p.returncode}): {' '.join(map(str, a[:4]))}\n{p.stderr[-3000:]}", flush=True)   # shows in Cloud Run logs
@@ -142,11 +142,47 @@ def merge_shards(src, out):
 
 CHUNK, MAX_PARTS = int(os.environ.get("GL_CHUNK", "150")), int(os.environ.get("GL_MAX_PARTS", "20"))
 
+COUNTRY = {}
+def unchecked_rows(leads):
+    """Owner wants leads in the sheet as they come in; these wait for the address check, so they're marked unchecked."""
+    global COUNTRY
+    if not COUNTRY:
+        try: COUNTRY = {k: v.get("name", k) for k, v in json.loads((CODE / "config" / "countries.json").read_text()).items() if isinstance(v, dict)}
+        except Exception: COUNTRY = {}
+    today = datetime.datetime.now(datetime.timezone(datetime.timedelta(hours=4))).date().isoformat()
+    rows = []
+    for r in leads:
+        if not r.get("email"): continue
+        n = r.get("contact_name") or ""
+        try:
+            from glf.names import is_person_name
+            if n and not is_person_name(n): n = ""
+        except Exception: pass
+        rows.append([r.get("lead_id", ""), today, r.get("company") or "", n, (r.get("contact_role") or "") if n else "", r["email"], r.get("website", ""),
+                     COUNTRY.get(r.get("country_code", ""), r.get("country", "")), (r.get("segment") or "").replace("AI agent: ", "").replace("AI voice agent: ", ""),
+                     r.get("need", ""), "Unchecked: waiting for address check"])
+    return rows
+
 def write_request(vdir, tag, leads, out=None):
+    mark = vdir / f"{tag}.in-sheet"
+    if not mark.exists():
+        try: sheets_append("Unchecked leads", unchecked_rows(leads)); mark.write_text("1")
+        except Exception as e: print(f"unchecked sheet write failed: {type(e).__name__}", flush=True)
     (vdir / f"{tag}-leads.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in leads))
     (vdir / f"{tag}-excluded.json").write_text((out / "excluded.json").read_text() if out and (out / "excluded.json").exists() else "[]")
     with open(vdir / f"{tag}-request.csv", "w", newline="") as f:
         w = csv.writer(f); w.writerow(["lead_id", "email"]); w.writerows([[r["lead_id"], r["email"]] for r in leads if r.get("email")])
+
+def sync_unchecked():
+    """Batches still waiting for the address check that aren't in the sheet yet (found before the Unchecked leads tab existed)."""
+    vdir = ROOT / "handoff" / "verify"; n = 0
+    for f in sorted(vdir.glob("*-request.csv")):
+        tag = f.name[:-len("-request.csv")]
+        if (vdir / f"{tag}-request.result.csv").exists() or (vdir / f"{tag}.in-sheet").exists() or not (vdir / f"{tag}-leads.jsonl").exists(): continue
+        leads = [json.loads(l) for l in (vdir / f"{tag}-leads.jsonl").read_text().splitlines() if l.strip()]
+        try: sheets_append("Unchecked leads", unchecked_rows(leads)); (vdir / f"{tag}.in-sheet").write_text("1"); n += len(leads)
+        except Exception as e: print(f"unchecked sheet write failed: {type(e).__name__}", flush=True)
+    if n: print(f"{n} waiting leads written to Unchecked leads", flush=True); push(f"Global leads: {n} waiting leads in the sheet")
 
 def release_backlog(D):
     """Send waiting batches from earlier big runs, up to the free slots (MAX_PARTS minus batches still being checked)."""
@@ -215,7 +251,7 @@ def collect(today):
     wk = today.isocalendar()[1] % 2
     # time budgets keep the run well inside the job's 60-minute limit and the free compute tier
     pairs, tmin = daily_pairs(today)
-    for lane, extra in (("A", ["--minutes", "8"]), ("B", ["--pairs", pairs, "--per", "0", "--workers", "16", "--minutes", str(tmin), "--pair-limit", "150"])):
+    for lane, extra in (("A", ["--minutes", "8"]), ("B", ["--pairs", pairs, "--per", "0", "--workers", "16", "--minutes", str(tmin), "--pair-limit", "300"])):
         parts = None
         if lane == "B" and not (ROOT / "handoff" / "verify" / f"{D}-Bgh.collected").exists():
             parts = Path(os.environ["GL_SHARDS_DIR"]) if os.environ.get("GL_SHARDS_DIR") else fetch_parts(D)
@@ -307,6 +343,8 @@ def main():
         try: rescue_dropped(session())
         except Exception as e: print("recheck of dropped batches failed:", type(e).__name__)
         finish(); release_backlog(None)
+        try: sync_unchecked()
+        except Exception as e: print("unchecked sheet sync failed:", type(e).__name__)
     if a.mode in ("all", "collect"):
         from zoneinfo import ZoneInfo
         today = datetime.datetime.now(ZoneInfo("Asia/Dubai")).date()   # the run's date is Dubai's (09:13 Dubai)
