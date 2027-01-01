@@ -42,19 +42,41 @@ def sheets_append(tab, rows):
                           headers={"Authorization": f"Bearer {creds.token}"}, json={"values": rows[i:i + 2000]}, timeout=120)
         r.raise_for_status()
 
+def confirmed(r, s):
+    """True when the page the address came from still loads and still prints that address (raw page, so mailto links count).
+    None when the page doesn't load."""
+    page = polite_get(s, r.get("email_source_url") or r["website"])
+    if page is None or page.status_code >= 400: return None
+    txt = page.text.lower(); em = (r.get("email") or "").lower()
+    return bool(em and (em in txt or em.replace("@", "&#64;") in txt or em.split("@")[0] + "@" in txt))
+
 def qa(leads, s):
     """Rule-based sample QA (owner's Explee method: AI-check a sample, 95% or the batch is dropped). For up to 20 company leads, re-open the
-    page the address came from and confirm the address is still printed there (raw page, so mailto links count). Pages that don't load
-    are left out of the share instead of counting as failures; the finder's own rules (named person, need signs) already ran."""
+    page the address came from and confirm the address is still printed there. Pages that don't load are left out of the share
+    instead of counting as failures; the finder's own rules (named person, need signs) already ran."""
     import random
     sample = random.sample([r for r in leads if r["lane"] == "B"], min(20, sum(1 for r in leads if r["lane"] == "B")))
-    ok = tried = 0
-    for r in sample:
-        page = polite_get(s, r.get("email_source_url") or r["website"])
-        if page is None or page.status_code >= 400: continue
-        tried += 1; txt = page.text.lower(); em = (r.get("email") or "").lower()
-        ok += 1 if em and (em in txt or em.replace("@", "&#64;") in txt or em.split("@")[0] + "@" in txt) else 0
-    return ok / tried if tried else 1.0
+    res = [confirmed(r, s) for r in sample]; tried = [x for x in res if x is not None]
+    return sum(tried) / len(tried) if tried else 1.0
+
+def full_check(leads, s):
+    """When the sample misses 95%: check EVERY lead the same way and keep only the ones confirmed on their own page.
+    Stricter than the sample (pages that don't load are dropped too), so quality never goes down; only the failures go."""
+    return [r for r in leads if r["lane"] != "B" or confirmed(r, s) is True]
+
+def rescue_dropped(s):
+    """Batches dropped by the sample before full_check existed (or whose full check hasn't run): check each lead, send the confirmed ones."""
+    vdir = ROOT / "handoff" / "verify"
+    for f in sorted(vdir.glob("*-qa-dropped.jsonl")):
+        mark = f.with_name(f.name.replace("-qa-dropped.jsonl", ".rescued"))
+        if mark.exists(): continue
+        leads = [json.loads(l) for l in f.read_text().splitlines() if l.strip()]
+        kept = full_check(leads, s); tag = f.name.replace("-qa-dropped.jsonl", "") + "r"; D = tag[:10]
+        for r in kept: r["english_summary"] = r.get("english_summary") or summary(r)
+        if kept: write_request(vdir, tag, kept)
+        mark.write_text(f"{len(kept)} of {len(leads)} confirmed\n")
+        sheets_append("Run log", [[D, "B", "rechecked", len(leads), "", "", "", f"full check: {len(kept)} of {len(leads)} addresses confirmed on their page; rest dropped", 0, 0]])
+        push(f"Global leads {tag}: full check kept {len(kept)} of {len(leads)}")
 
 def summary(r):
     if r.get("lane") == "A":
@@ -165,8 +187,9 @@ def collect(today):
         if not leads:
             sheets_append("Run log", [log + ["", "", "", "no new leads passed checks 1-4, 6, 7 today", 0, 0]]); push(f"Global leads {D}-{key}: no new leads"); continue
         if leads and share < 0.95:
-            (ROOT / "handoff" / "verify" / f"{D}-{key}-qa-dropped.jsonl").write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in leads))  # kept for review, never sent
-            sheets_append("Run log", [log + ["", "", "", f"QA sample passed {share:.0%} (<95%): batch dropped", 0, 0]]); push(f"Global leads {D}-{key}: QA dropped"); continue
+            before = len(leads); leads = full_check(leads, s)
+            sheets_append("Run log", [log + ["", "", "", f"QA sample passed {share:.0%} (<95%): every lead checked, {len(leads)} of {before} confirmed on their page, rest dropped", 0, 0]])
+            if not leads: push(f"Global leads {D}-{key}: QA dropped all"); continue
         for r in leads: r["english_summary"] = r.get("english_summary") or summary(r)
         vdir = ROOT / "handoff" / "verify"; vdir.mkdir(parents=True, exist_ok=True)
         if len(leads) > CHUNK:
@@ -226,8 +249,13 @@ def finish():
 def main():
     try: import gender_guesser  # noqa: F401  (free first-name dictionary for the named-person check)
     except ImportError: subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--root-user-action=ignore", "gender-guesser"], check=False)
+    try: import lxml  # noqa: F401
+    except ImportError: subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--root-user-action=ignore", "lxml"], check=False)
     ap = argparse.ArgumentParser(); ap.add_argument("--mode", choices=["all", "finish", "collect"], default="all"); a = ap.parse_args()
-    if a.mode in ("all", "finish"): finish(); release_backlog(None)
+    if a.mode in ("all", "finish"):
+        try: rescue_dropped(session())
+        except Exception as e: print("recheck of dropped batches failed:", type(e).__name__)
+        finish(); release_backlog(None)
     if a.mode in ("all", "collect"):
         from zoneinfo import ZoneInfo
         today = datetime.datetime.now(ZoneInfo("Asia/Dubai")).date()   # the run's date is Dubai's (09:13 Dubai)
