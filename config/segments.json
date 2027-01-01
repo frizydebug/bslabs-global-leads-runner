@@ -27,7 +27,8 @@
     "eigenaar",
     "diretor",
     "dueño"
-   ]
+   ],
+   "need": "An AI agent that books appointments, sends reminders and follows up patients after visits."
   },
   {
    "id": "clinic",
@@ -52,7 +53,8 @@
     "medical director",
     "clinic manager",
     "director"
-   ]
+   ],
+   "need": "An AI agent that books appointments, sends reminders and follows up patients after visits."
   },
   {
    "id": "law",
@@ -72,7 +74,8 @@
     "director",
     "associé",
     "socio"
-   ]
+   ],
+   "need": "An AI agent for client intake that qualifies enquiries, books consultations and collects documents."
   },
   {
    "id": "accounting",
@@ -93,7 +96,8 @@
     "managing partner",
     "director",
     "partner"
-   ]
+   ],
+   "need": "An AI agent that onboards clients and chases documents before each deadline."
   },
   {
    "id": "realestate",
@@ -112,7 +116,8 @@
     "director",
     "gérant",
     "founder"
-   ]
+   ],
+   "need": "An AI agent that follows up every property enquiry and keeps chasing commissions, so no lead or payment goes cold."
   },
   {
    "id": "property",
@@ -128,7 +133,8 @@
     "owner",
     "director",
     "operations manager"
-   ]
+   ],
+   "need": "An AI agent that answers tenant and owner enquiries and follows up maintenance and rent, day and night."
   },
   {
    "id": "hotel",
@@ -148,7 +154,8 @@
     "owner",
     "general manager",
     "reservations manager"
-   ]
+   ],
+   "need": "An AI agent that answers booking questions, takes reservations and follows up reviews."
   },
   {
    "id": "insurance",
@@ -168,12 +175,16 @@
   },
   {
    "id": "cars",
-   "name": "AI agent: car dealerships",
+   "name": "AI agent: car dealers and rentals",
    "page": "https://webdevdesignz.com/ai-agents/car-dealerships",
    "osm": [
     [
      "shop",
      "car"
+    ],
+    [
+     "amenity",
+     "car_rental"
     ]
    ],
    "roles": [
@@ -181,7 +192,8 @@
     "general manager",
     "owner",
     "sales manager"
-   ]
+   ],
+   "need": "An AI agent that follows up every car enquiry and books test drives and rentals."
   },
   {
    "id": "salon",
@@ -215,7 +227,8 @@
    "roles": [
     "owner",
     "general manager"
-   ]
+   ],
+   "need": "An AI agent that takes reservations and orders and follows up guest reviews."
   },
   {
    "id": "gym",
@@ -335,6 +348,10 @@
     [
      "office",
      "travel_agent"
+    ],
+    [
+     "tourism",
+     "tour_operator"
     ]
    ],
    "roles": [
@@ -355,11 +372,12 @@
     "ägare",
     "omistaja",
     "właściciel"
-   ]
+   ],
+   "need": "An AI agent that answers trip enquiries, builds quotes and follows up until the booking is made."
   },
   {
    "id": "school",
-   "name": "AI agent: language, driving and music schools",
+   "name": "AI agent: training academies and course sellers",
    "page": "https://webdevdesignz.com/ai-agents",
    "osm": [
     [
@@ -373,6 +391,14 @@
     [
      "amenity",
      "music_school"
+    ],
+    [
+     "office",
+     "educational_institution"
+    ],
+    [
+     "amenity",
+     "training"
     ]
    ],
    "roles": [
@@ -393,7 +419,8 @@
     "ägare",
     "omistaja",
     "właściciel"
-   ]
+   ],
+   "need": "An AI agent that answers course enquiries, enrols students and follows up until they sign up."
   },
   {
    "id": "architect",
@@ -491,7 +518,8 @@
     "ägare",
     "omistaja",
     "właściciel"
-   ]
+   ],
+   "need": "An AI agent that screens candidates and follows up with candidates and clients."
   },
   {
    "id": "finance",
@@ -555,7 +583,8 @@
     "ägare",
     "omistaja",
     "właściciel"
-   ]
+   ],
+   "need": "An AI agent that onboards clients, books calls and chases the documents each project needs."
   },
   {
    "id": "logistics",
@@ -628,6 +657,126 @@
     "omistaja",
     "właściciel"
    ]
+  },
+  {
+   "id": "aesthetics",
+   "name": "AI agent: aesthetics and cosmetic clinics",
+   "page": "https://webdevdesignz.com/ai-agents",
+   "osm": [
+    [
+     "shop",
+     "beauty"
+    ],
+    [
+     "healthcare",
+     "cosmetic_surgery"
+    ]
+   ],
+   "roles": [
+    "owner",
+    "founder",
+    "director",
+    "managing director",
+    "general manager",
+    "ceo",
+    "partner",
+    "propriétaire",
+    "gérant",
+    "dueño",
+    "propietario",
+    "gerente",
+    "eigenaar",
+    "geschäftsführer",
+    "inhaber",
+    "ägare",
+    "proprietário",
+    "sócio"
+   ],
+   "need": "An AI agent that books consultations, sends reminders and follows up clients for their next treatment."
+  },
+  {
+   "id": "ecommerce",
+   "name": "AI agent: online stores",
+   "page": "https://webdevdesignz.com/ai-agents",
+   "osm": [
+    [
+     "shop",
+     "clothes"
+    ],
+    [
+     "shop",
+     "boutique"
+    ],
+    [
+     "shop",
+     "cosmetics"
+    ],
+    [
+     "shop",
+     "jewelry"
+    ],
+    [
+     "shop",
+     "furniture"
+    ]
+   ],
+   "roles": [
+    "owner",
+    "founder",
+    "director",
+    "managing director",
+    "general manager",
+    "ceo",
+    "partner",
+    "propriétaire",
+    "gérant",
+    "dueño",
+    "propietario",
+    "gerente",
+    "eigenaar",
+    "geschäftsführer",
+    "inhaber",
+    "ägare",
+    "proprietário",
+    "sócio"
+   ],
+   "need": "A customer-service AI agent for their online store that answers orders and product questions and recovers abandoned carts."
+  },
+  {
+   "id": "developer",
+   "name": "AI agent: property developers",
+   "page": "https://webdevdesignz.com/ai-agents/real-estate",
+   "osm": [
+    [
+     "office",
+     "property_developer"
+    ],
+    [
+     "office",
+     "construction_company"
+    ]
+   ],
+   "roles": [
+    "owner",
+    "founder",
+    "director",
+    "managing director",
+    "general manager",
+    "ceo",
+    "partner",
+    "propriétaire",
+    "gérant",
+    "dueño",
+    "propietario",
+    "gerente",
+    "eigenaar",
+    "geschäftsführer",
+    "inhaber",
+    "ägare",
+    "proprietário",
+    "sócio"
+   ],
+   "need": "An AI agent that follows up off-plan enquiries and keeps buyers and brokers moving toward a booking."
   }
  ],
  "fallback_pages": {

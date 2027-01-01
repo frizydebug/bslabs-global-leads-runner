@@ -35,10 +35,18 @@ def pick_contact(c, seg):
 def lane_b(args, cfg, segs, known, s, outdir):
     leads, excluded = [], []
     comp = set(segs["competitors"])
-    for cc in args.countries:
+    byid = {x["id"]: x for x in segs["segments"]}
+    if args.pairs:   # owner, 1 Jan: every country every day -> explicit (country, business type) pairs, time shared evenly
+        pairs = [(p.split(":")[0], byid[p.split(":")[1]]) for p in args.pairs.split(",") if p.split(":")[1] in byid]
+    else:
+        pairs = [(cc, seg) for cc in args.countries for seg in segs["segments"] if seg["id"] in args.segments]
+    start = time.time()
+    for n, (cc, seg) in enumerate(pairs):
         if not cfg[cc]["laneB"]: excluded.append({"country": cc, "reason": "not on the owner's 29-country list"}); continue
-        for seg in [x for x in segs["segments"] if x["id"] in args.segments]:
-            if time.time() > args.deadline: excluded.append({"country": cc, "segment": seg["id"], "reason": "time budget reached, not searched today"}); continue
+        if time.time() > args.deadline: excluded.append({"country": cc, "segment": seg["id"], "reason": "time budget reached, not searched today"}); continue
+        # each pair gets an equal share of what's left, so the first countries can't use up the whole day
+        slot_end = min(args.deadline, time.time() + (args.deadline - time.time()) / (len(pairs) - n)) if args.deadline != float("inf") else float("inf")
+        if True:
             try: cands = osm.fetch(cc, seg["osm"], limit=args.per * 8 if args.per else args.pair_limit, s=s)
             except Exception as e: excluded.append({"country": cc, "segment": seg["id"], "reason": f"OpenStreetMap error: {e}"}); continue
             random.shuffle(cands); got = 0
@@ -49,7 +57,7 @@ def lane_b(args, cfg, segs, known, s, outdir):
                 fresh.append(c)
             # read the company sites in parallel (bulk), stopping at the time budget
             def _read(c):
-                if time.time() > args.deadline: return (c, "late")
+                if time.time() > slot_end: return (c, "late")
                 try: return (c, site.inspect(c, session()))
                 except Exception: return (c, None)
             with ThreadPoolExecutor(max(1, args.workers)) as ex: read = list(ex.map(_read, fresh if not args.per else fresh[: args.per * 4]))
@@ -78,7 +86,7 @@ def lane_b(args, cfg, segs, known, s, outdir):
                 r = {"lane": "B", "source_url": c["source_url"], "company": c["company"], "contact_name": person["name"], "contact_role": person["role"],
                      "email": mail["email"], "email_kind": kind, "email_source_url": mail.get("source", ""), "website": c["final_url"], "country": cfg[cc]["name"],
                      "city": c.get("city", ""), "country_code": cc, "language": cfg[cc]["lang"], "tz": cfg[cc]["tz"], "segment": seg["name"],
-                     "need": f"{seg['name'].split(': ')[-1].capitalize()} that answers and books enquiries instantly, at any hour.",
+                     "need": seg.get("need") or f"{seg['name'].split(': ')[-1].capitalize()} that answers and books enquiries instantly, at any hour.",
                      "signs_of_need": "; ".join(agent + web), "service_page_url": seg["page"], "fit": fit,
                      "fit_reason": f"{len(strong)} clear agent sign(s); chat: {', '.join(c['chat']) or 'none'}; booking: {', '.join(c['booking']) or 'none'}",
                      "email_check": "Pending: bulk check in your outreach engine" + (" (free-mail)" if mail.get("free_mail") else ""),
@@ -89,6 +97,7 @@ def lane_b(args, cfg, segs, known, s, outdir):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--lane", choices=["A", "B"], required=True); ap.add_argument("--countries", default="GB,IE,FR,ES,NL,IT,PT,AE,US,AU,CA")
+    ap.add_argument("--pairs", default="", help="country:business-type pairs, e.g. US:dental,CA:law (overrides --countries/--segments)")
     ap.add_argument("--segments", default="dental,law,accounting,realestate"); ap.add_argument("--per", type=int, default=5)
     ap.add_argument("--known", default=os.environ.get("GLF_KNOWN", "/mnt/project-files/global-leads/known")); ap.add_argument("--out", required=True)
     ap.add_argument("--start-id", type=int, default=1); ap.add_argument("--no-mailcheck", action="store_true")

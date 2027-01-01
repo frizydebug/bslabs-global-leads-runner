@@ -1,0 +1,24 @@
+{
+ "_note": "Which business types the daily company search uses. Owner, 1 Jan 2027: every one of the 29 countries every day; industries to target are being agreed with him. Leave industries empty to use every type in segments.json; put segment ids here (e.g. [\"dental\", \"law\"]) to target only those. Each country gets per_country_per_day types a day, rotating so every type comes round.",
+ "industries": [
+  "realestate",
+  "property",
+  "developer",
+  "dental",
+  "clinic",
+  "aesthetics",
+  "law",
+  "hotel",
+  "restaurant",
+  "ecommerce",
+  "school",
+  "cars",
+  "travel",
+  "recruitment",
+  "accounting",
+  "consulting"
+ ],
+ "per_country_per_day": 1,
+ "minutes": 40,
+ "_approved": "Owner, 1 Jan 2027, 'Go with these 10': real estate agencies and developers; private clinics, dental and aesthetics; law firms; hotels, restaurants and hospitality groups; online stores; training academies and course sellers; car dealers and rentals; travel agencies and tour operators; recruitment agencies; accounting and consulting firms. Mapped to the business types listed in industries."
+}

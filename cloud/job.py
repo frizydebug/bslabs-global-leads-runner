@@ -11,8 +11,6 @@ ROOT = Path(os.environ.get("GL_DATA") or CODE)                     # the private
 sys.path.insert(0, str(CODE))
 from glf.common import session, polite_get
 SHEET = os.environ.get("SHEET_ID") or ((ROOT / "config" / "sheet_id").read_text().strip() if (ROOT / "config" / "sheet_id").exists() else "")
-# Owner, 1 Jan 2027 ("Go with the 29"): only these 29 countries, each once a week
-WEEKDAY = {0: "US,CA,GB,IE", 1: "AU,NZ,SG,MY,HK", 2: "DE,AT,CH,LU", 3: "NL,BE,SE,NO", 4: "DK,FI,BR,CL", 5: "AE,SA,QA,KW", 6: "ZA,NG,GH,KE"}
 SEGS = {0: "dental,law,accounting,realestate", 1: "clinic,hotel,insurance,cars,property"}
 
 def sh(*a):
@@ -161,11 +159,24 @@ def release_backlog(D):
     if sent: push(f"Global leads: {sent} waiting check batches sent")
     return sent
 
+def daily_pairs(today):
+    """Owner, 1 Jan 2027: all 29 countries every day. Each country gets per_country_per_day business types a day, rotated by date
+    and country so every type comes round; the company search shares its time evenly over the pairs (glf.run --pairs)."""
+    cfg = json.loads((CODE / "config" / "countries.json").read_text())
+    t = json.loads((CODE / "config" / "targets.json").read_text())
+    codes = cfg.get("_list", {}).get("codes") or [k for k, v in cfg.items() if not k.startswith("_") and v.get("laneB")]
+    segs = [x["id"] for x in json.loads((CODE / "config" / "segments.json").read_text())["segments"]]
+    if t.get("industries"): segs = [x for x in segs if x in t["industries"]] or segs
+    k = max(1, int(t.get("per_country_per_day", 1))); d = today.toordinal()
+    pairs = [f"{cc}:{segs[(d * k + i * 7 + j) % len(segs)]}" for i, cc in enumerate(codes) for j in range(k)]
+    return ",".join(pairs), int(t.get("minutes", 40))
+
 def collect(today):
     s = session(); D = today.isoformat()
     wk = today.isocalendar()[1] % 2
     # time budgets keep the run well inside the job's 60-minute limit and the free compute tier
-    for lane, extra in (("A", ["--minutes", "8"]), ("B", ["--countries", WEEKDAY[today.weekday()], "--segments", SEGS[wk], "--per", "0", "--workers", "24", "--minutes", "30"])):
+    pairs, tmin = daily_pairs(today)
+    for lane, extra in (("A", ["--minutes", "8"]), ("B", ["--pairs", pairs, "--per", "0", "--workers", "24", "--minutes", str(tmin), "--pair-limit", "150"])):
         parts = None
         if lane == "B" and not (ROOT / "handoff" / "verify" / f"{D}-Bgh.collected").exists():
             parts = Path(os.environ["GL_SHARDS_DIR"]) if os.environ.get("GL_SHARDS_DIR") else fetch_parts(D)
@@ -179,11 +190,11 @@ def collect(today):
           try: sh(sys.executable, "-m", "glf.run", "--lane", lane, "--out", str(out), "--verify-via", "mac", "--known", str(ROOT / "known"), *extra)
           except subprocess.CalledProcessError as e:
             err = (e.stderr or "").strip().splitlines()[-1:] or ["unknown error"]
-            sheets_append("Run log", [[D, lane, WEEKDAY[today.weekday()] if lane == "B" else "worldwide", 0, "", "", "", f"run error: {err[0][:150]}", 0, 0]])
+            sheets_append("Run log", [[D, lane, "29 countries" if lane == "B" else "worldwide", 0, "", "", "", f"run error: {err[0][:150]}", 0, 0]])
             continue   # the other lane still runs; tomorrow's run tries again (no .collected marker)
         leads = [json.loads(l) for l in (out / "leads.jsonl").read_text().splitlines() if l.strip()]
         share = qa(leads, s)
-        log = [D, lane, WEEKDAY[today.weekday()] if lane == "B" else "worldwide", len(leads)]
+        log = [D, lane, "29 countries" if lane == "B" else "worldwide", len(leads)]
         mark.parent.mkdir(parents=True, exist_ok=True); mark.write_text(f"{len(leads)} leads\n")
         if not leads:
             sheets_append("Run log", [log + ["", "", "", "no new leads passed checks 1-4, 6, 7 today", 0, 0]]); push(f"Global leads {D}-{key}: no new leads"); continue
