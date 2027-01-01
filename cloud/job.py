@@ -333,6 +333,8 @@ def finish():
     if done_any: push("Global leads: finished " + "; ".join(done_any))
     print("finished:", done_any or "nothing pending")
 
+TASK = int(os.environ.get("CLOUD_RUN_TASK_INDEX", "0")); NT = max(1, int(os.environ.get("CLOUD_RUN_TASK_COUNT", "1")))
+
 def burst_active():
     f = CODE / "config" / "burst.json"
     if not f.exists(): return None
@@ -352,13 +354,14 @@ def burst_run():
     from zoneinfo import ZoneInfo
     vdir = ROOT / "handoff" / "verify"; vdir.mkdir(parents=True, exist_ok=True)
     day = b.get("day", "2027-01-01")
-    n = len(list(vdir.glob(f"{day}-X*.collected")))
-    tag = f"X{n + 1}"; D = day
+    # owner, 1 Jan: several batches at the same time. Each parallel task of one run takes different industries.
+    n = len({m.group(1) for f in vdir.glob(f"{day}-X*.collected") if (m := re.match(rf"{day}-X(\d+)", f.name))})
+    tag = f"X{n + 1}-{TASK}"; D = day
     cfg = json.loads((CODE / "config" / "countries.json").read_text()); codes = cfg["_list"]["codes"]
     segs = json.loads((CODE / "config" / "targets.json").read_text())["industries"]; k = int(b.get("per_country", 2))
-    off = (n + 1) * k + 3
+    off = (n * NT + TASK) * k + 3
     pairs = ",".join(f"{cc}:{segs[(off + i * 5 + j) % len(segs)]}" for i, cc in enumerate(codes) for j in range(k))
-    rounds = (n * k) // len(segs)                       # each full pass over the industries reads further down the map lists
+    rounds = (n * NT * k) // len(segs)                       # each full pass over the industries reads further down the map lists
     limit = int(b.get("pair_limit", 300)) * (1 + rounds)
     mins = max(8, min(int(b.get("minutes", 45)), int(left) - 8))
     out = ROOT / "out" / f"{D}-{tag}"; t0 = _t.time()
@@ -373,7 +376,7 @@ def burst_run():
     for r in leads: r["english_summary"] = r.get("english_summary") or summary(r)
     if leads: write_request(vdir, f"{D}-{tag}", leads, out)       # also writes them to the Unchecked leads tab
     (vdir / f"{D}-{tag}.collected").write_text(f"{len(leads)} found in {round(took)} min\n")
-    st = ROOT / "stats" / f"{D}-burst.json"; st.parent.mkdir(exist_ok=True)
+    st = ROOT / "stats" / f"{D}-burst-{TASK}.json"; st.parent.mkdir(exist_ok=True)
     tot = json.loads(st.read_text()) if st.exists() else {"batches": 0, "leads": 0, "minutes": 0}
     tot["batches"] += 1; tot["leads"] += len(leads); tot["minutes"] = round(tot["minutes"] + took, 1)
     tot["last"] = {"tag": tag, "leads": len(leads), "minutes": round(took, 1), "pair_limit": limit,
@@ -381,7 +384,8 @@ def burst_run():
     st.write_text(json.dumps(tot, indent=1))
     sheets_append("Run log", [[D, f"B batch {tag}", f"29 countries, {len(pairs.split(','))} pairs", len(leads), "", "", "",
                                f"{round(took)} min; waiting for address check; running total {tot['leads']}", 0, 0]])
-    push(f"Global leads {D}-{tag}: {len(leads)} found in {round(took)} min (total {tot['leads']})")
+    try: push(f"Global leads {D}-{tag}: {len(leads)} found in {round(took)} min (total {tot['leads']})")
+    except Exception as e: print(f"save to GitHub failed: {type(e).__name__}", flush=True)   # leads are already in the sheet
     return True
 
 def run_again():
@@ -403,15 +407,16 @@ def main():
     try: import lxml  # noqa: F401
     except ImportError: subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--root-user-action=ignore", "lxml"], check=False)
     ap = argparse.ArgumentParser(); ap.add_argument("--mode", choices=["all", "finish", "collect"], default="all"); a = ap.parse_args()
-    if a.mode in ("all", "finish"):
+    if a.mode in ("all", "finish") and TASK == 0:
         try: rescue_dropped(session())
         except Exception as e: print("recheck of dropped batches failed:", type(e).__name__)
         finish(); release_backlog(None)
         try: sync_unchecked()
         except Exception as e: print("unchecked sheet sync failed:", type(e).__name__)
     if a.mode == "all" and burst_active():
-        if burst_run() and burst_active(): run_again()
+        if burst_run() and burst_active() and TASK == 0: run_again()
         return
+    if TASK != 0: print(f"task {TASK}: nothing to do outside batch mode"); return
     if a.mode in ("all", "collect"):
         from zoneinfo import ZoneInfo
         today = datetime.datetime.now(ZoneInfo("Asia/Dubai")).date()   # the run's date is Dubai's (09:13 Dubai)
