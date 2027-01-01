@@ -3,7 +3,7 @@
   python -I -m glf.run --lane A --out out/2026-12-31
 Writes: leads.jsonl, sheet_rows.json (append to the sheet), crm_import.csv (outreach engine), excluded.json, qa_sample.jsonl, summary.json.
 Collects only: never drafts or sends anything."""
-import argparse, json, random, datetime, os, time
+import argparse, gc, json, random, datetime, os, time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from .common import load, session, domain, base_domain
@@ -32,6 +32,22 @@ def pick_contact(c, seg):
     person = next((p for p in people if any(r in p["role"].lower() for r in roles)), people[0] if people else None)
     return person, inbox, "company_inbox"
 
+def mem_high(frac=0.8):
+    """1 Jan tests T2/T3/T5: the container ran out of memory and the finder was killed, losing the run. Stop taking new
+    sites once the container is near its limit, so what was found still gets saved."""
+    try:
+        for cur, mx in (("/sys/fs/cgroup/memory.current", "/sys/fs/cgroup/memory.max"),
+                        ("/sys/fs/cgroup/memory/memory.usage_in_bytes", "/sys/fs/cgroup/memory/memory.limit_in_bytes")):
+            if os.path.exists(cur):
+                m = open(mx).read().strip()
+                if m != "max" and int(m) < 1 << 50: return int(open(cur).read()) > frac * int(m)
+    except Exception: pass
+    try:
+        for l in open("/proc/self/status"):
+            if l.startswith("VmRSS:"): return int(l.split()[1]) * 1024 > 650 * 2**20
+    except Exception: pass
+    return False
+
 def lane_b(args, cfg, segs, known, s, outdir):
     leads, excluded = [], []
     comp = set(segs["competitors"])
@@ -44,6 +60,8 @@ def lane_b(args, cfg, segs, known, s, outdir):
     for n, (cc, seg) in enumerate(pairs):
         if not cfg[cc]["laneB"]: excluded.append({"country": cc, "reason": "not on the owner's 29-country list"}); continue
         if time.time() > args.deadline: excluded.append({"country": cc, "segment": seg["id"], "reason": "time budget reached, not searched today"}); continue
+        gc.collect()
+        if mem_high(): excluded.append({"country": cc, "segment": seg["id"], "reason": "memory limit reached, not searched today"}); continue
         # each pair gets an equal share of what's left, so the first countries can't use up the whole day
         if True:
             share = (args.deadline - time.time()) / (len(pairs) - n) if args.deadline != float("inf") else None
@@ -59,7 +77,7 @@ def lane_b(args, cfg, segs, known, s, outdir):
                 fresh.append(c)
             # read the company sites in parallel (bulk), stopping at the time budget
             def _read(c):
-                if time.time() > slot_end: return (c, "late")
+                if time.time() > slot_end or mem_high(): return (c, "late")
                 ss = session()
                 try: return (c, site.inspect(c, ss))
                 except Exception: return (c, None)
