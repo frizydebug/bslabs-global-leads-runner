@@ -171,6 +171,44 @@ def daily_pairs(today):
     pairs = [f"{cc}:{segs[(d * k + i * 7 + j) % len(segs)]}" for i, cc in enumerate(codes) for j in range(k)]
     return ",".join(pairs), int(t.get("minutes", 40))
 
+def test_run(today):
+    """Owner, 1 Jan 2027: one test of the 29-country, 10-industry setup, as many leads as the run can find, measured per hour.
+    Runs once for the date in config/test_run.json; leads go into the normal address-check queue (tag <date>-T)."""
+    f = CODE / "config" / "test_run.json"
+    if not f.exists(): return
+    t = json.loads(f.read_text()); D = today.isoformat()
+    vdir = ROOT / "handoff" / "verify"; mark = vdir / f"{D}-T.collected"
+    if t.get("date") != D or mark.exists(): return
+    import time as _t
+    cfg = json.loads((CODE / "config" / "countries.json").read_text()); codes = cfg["_list"]["codes"]
+    segs = json.loads((CODE / "config" / "targets.json").read_text())["industries"]; k = int(t.get("per_country", 2)); d = today.toordinal()
+    pairs = ",".join(f"{cc}:{segs[(d * k + i * 5 + j) % len(segs)]}" for i, cc in enumerate(codes) for j in range(k))
+    out = ROOT / "out" / f"{D}-T"; t0 = _t.time()
+    try: sh(sys.executable, "-m", "glf.run", "--lane", "B", "--out", str(out), "--verify-via", "mac", "--known", str(ROOT / "known"), "--pairs", pairs,
+            "--per", "0", "--workers", str(t.get("workers", 24)), "--minutes", str(t.get("minutes", 45)), "--pair-limit", str(t.get("pair_limit", 150)), "--id-tag", "T")
+    except subprocess.CalledProcessError as e:
+        sheets_append("Run log", [[D, "B test", "29 countries", 0, "", "", "", f"test run error: {((e.stderr or '').strip().splitlines() or ['unknown'])[-1][:150]}", 0, 0]]); return
+    mins = (_t.time() - t0) / 60
+    leads = [json.loads(l) for l in (out / "leads.jsonl").read_text().splitlines() if l.strip()]
+    excl = json.loads((out / "excluded.json").read_text() or "[]") if (out / "excluded.json").exists() else []
+    found = len(leads); s = session(); share = qa(leads, s) if leads else 1.0
+    if leads and share < 0.95: leads = full_check(leads, s)
+    from collections import Counter
+    stats = {"date": D, "minutes": round(mins, 1), "pairs": len(pairs.split(",")), "found": found, "kept_after_page_check": len(leads),
+             "per_hour_found": round(found / mins * 60) if mins else 0, "per_hour_kept": round(len(leads) / mins * 60) if mins else 0,
+             "sites_looked_at": found + sum(1 for x in excl if x.get("reason") not in ("duplicate",) and "time budget" not in x.get("reason", "")),
+             "by_country": dict(Counter(r["country_code"] for r in leads)), "by_industry": dict(Counter(r["segment"] for r in leads)),
+             "why_excluded": dict(Counter(re.sub(r"\(.*", "", x.get("reason", "")).strip()[:60] for x in excl).most_common(12))}
+    (ROOT / "stats").mkdir(exist_ok=True); (ROOT / "stats" / f"{D}-test.json").write_text(json.dumps(stats, indent=1, ensure_ascii=False))
+    print(json.dumps({k: v for k, v in stats.items() if k in ("minutes", "found", "kept_after_page_check", "per_hour_found", "per_hour_kept")}), flush=True)
+    for r in leads: r["english_summary"] = r.get("english_summary") or summary(r)
+    vdir.mkdir(parents=True, exist_ok=True)
+    if leads: write_request(vdir, f"{D}-T", leads, out)
+    mark.write_text(f"{found} found, {len(leads)} kept\n")
+    sheets_append("Run log", [[D, "B test", f"29 countries, {stats['pairs']} country-industry pairs", found, "", "", "",
+                               f"test: {round(mins)} min, {stats['per_hour_found']} found per hour; {len(leads)} kept after page check, waiting for address check", 0, 0]])
+    push(f"Global leads {D}-T: test run, {found} found in {round(mins)} min")
+
 def collect(today):
     s = session(); D = today.isoformat()
     wk = today.isocalendar()[1] % 2
@@ -271,6 +309,7 @@ def main():
     if a.mode in ("all", "collect"):
         from zoneinfo import ZoneInfo
         today = datetime.datetime.now(ZoneInfo("Asia/Dubai")).date()   # the run's date is Dubai's (09:13 Dubai)
+        test_run(today)
         collect(today)
         print("collected; the Mac checks the addresses, and the next morning's run writes the checked leads to the sheet and CRM")
 
