@@ -375,6 +375,13 @@ def burst_run():
     leads = [json.loads(l) for l in (out / "leads.jsonl").read_text().splitlines() if l.strip()] if (out / "leads.jsonl").exists() else []
     for r in leads: r["english_summary"] = r.get("english_summary") or summary(r)
     if leads: write_request(vdir, f"{D}-{tag}", leads, out)       # also writes them to the Unchecked leads tab
+    why = ""
+    try:
+        from collections import Counter
+        ex = json.loads((out / "excluded.json").read_text() or "[]") if (out / "excluded.json").exists() else []
+        why = "; ".join(f"{k} {v}" for k, v in Counter(re.sub(r"\(.*", "", x.get("reason", "")).strip()[:40] for x in ex).most_common(4))
+    except Exception: pass
+    print(f"batch {tag}: {len(leads)} leads; left out: {why}", flush=True)
     (vdir / f"{D}-{tag}.collected").write_text(f"{len(leads)} found in {round(took)} min\n")
     st = ROOT / "stats" / f"{D}-burst-{TASK}.json"; st.parent.mkdir(exist_ok=True)
     tot = json.loads(st.read_text()) if st.exists() else {"batches": 0, "leads": 0, "minutes": 0}
@@ -383,7 +390,7 @@ def burst_run():
                    "at": datetime.datetime.now(ZoneInfo("Asia/Dubai")).strftime("%Y-%m-%d %H:%M")}
     st.write_text(json.dumps(tot, indent=1))
     sheets_append("Run log", [[D, f"B batch {tag}", f"29 countries, {len(pairs.split(','))} pairs", len(leads), "", "", "",
-                               f"{round(took)} min; waiting for address check; running total {tot['leads']}", 0, 0]])
+                               f"{round(took)} min; waiting for address check; running total {tot['leads']}; left out: {why}"[:480], 0, 0]])
     try: push(f"Global leads {D}-{tag}: {len(leads)} found in {round(took)} min (total {tot['leads']})")
     except Exception as e: print(f"save to GitHub failed: {type(e).__name__}", flush=True)   # leads are already in the sheet
     return True
