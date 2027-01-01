@@ -350,13 +350,30 @@ def burst_run():
     got = burst_active()
     if not got: return False
     b, left = got
+    # 1-2 Jan: now and then one parallel task lands on a machine that can't reach the free map servers at all (ConnectTimeout on
+    # every lookup) and finds 0 in 45 minutes. Check first; if none answers, fail fast so Cloud Run retries the task on another machine.
+    attempt = int(os.environ.get("CLOUD_RUN_TASK_ATTEMPT", "0"))
+    try:
+        from glf.osm import MIRRORS
+        ok = False
+        for u in MIRRORS:
+            try:
+                r = requests.get(u.replace("/interpreter", "/status"), timeout=12); ok = r.status_code < 500
+            except Exception: ok = False
+            if ok: break
+        if not ok and attempt < 2:
+            print(f"task {TASK}: map servers unreachable from this machine (attempt {attempt}); retrying on another", flush=True)
+            sys.exit(3)
+    except SystemExit: raise
+    except Exception: pass
     import time as _t
     from zoneinfo import ZoneInfo
     vdir = ROOT / "handoff" / "verify"; vdir.mkdir(parents=True, exist_ok=True)
     day = b.get("day", "2027-01-01")
     # owner, 1 Jan: several batches at the same time. Each parallel task of one run takes different industries.
     n = len({m.group(1) for f in vdir.glob(f"{day}-X*.collected") if (m := re.match(rf"{day}-X(\d+)", f.name))})
-    tag = f"X{n + 1}-{TASK}"; D = day
+    attempt = int(os.environ.get("CLOUD_RUN_TASK_ATTEMPT", "0"))
+    tag = f"X{n + 1}-{TASK}" + (f"r{attempt}" if attempt else ""); D = day
     cfg = json.loads((CODE / "config" / "countries.json").read_text()); codes = cfg["_list"]["codes"]
     segs = json.loads((CODE / "config" / "targets.json").read_text())["industries"]; k = int(b.get("per_country", 2))
     off = (n * NT + TASK) * k + 3
