@@ -25,6 +25,15 @@ class Known:
                     l = l.strip()
                     if len(l) >= 16: vals.append(int(l[:16], 16))
         vals.sort(); self.h = array("Q", vals); del vals
+        # leads this finder already found (every batch waiting for or past the address check), so back-to-back runs
+        # never hand the same company twice (1 Jan: owner asked for batch after batch)
+        import json
+        for q in [*sorted((kd.parent / "handoff").glob("*/*-leads.jsonl"))]:
+            try:
+                for l in open(q):
+                    if l.strip():
+                        r = json.loads(l); self.add(r.get("website", ""), r.get("email", ""))
+            except Exception: pass
     def _inh(self, hexd):
         import bisect
         x = int(hexd[:16], 16); i = bisect.bisect_left(self.h, x)

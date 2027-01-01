@@ -333,6 +333,70 @@ def finish():
     if done_any: push("Global leads: finished " + "; ".join(done_any))
     print("finished:", done_any or "nothing pending")
 
+def burst_active():
+    f = CODE / "config" / "burst.json"
+    if not f.exists(): return None
+    b = json.loads(f.read_text())
+    until = datetime.datetime.fromisoformat(b["until"])
+    left = (until - datetime.datetime.now(datetime.timezone.utc)).total_seconds() / 60
+    return (b, left) if left > 12 else None
+
+def burst_run():
+    """Owner, 1 Jan 2027 evening: keep finding batch after batch until the window in config/burst.json ends (free tier).
+    Each run covers all 29 countries with the next industries in turn; later passes read further down each map list,
+    and companies already found are skipped. Leads go straight to the Unchecked leads tab."""
+    got = burst_active()
+    if not got: return False
+    b, left = got
+    import time as _t
+    from zoneinfo import ZoneInfo
+    vdir = ROOT / "handoff" / "verify"; vdir.mkdir(parents=True, exist_ok=True)
+    day = b.get("day", "2027-01-01")
+    n = len(list(vdir.glob(f"{day}-X*.collected")))
+    tag = f"X{n + 1}"; D = day
+    cfg = json.loads((CODE / "config" / "countries.json").read_text()); codes = cfg["_list"]["codes"]
+    segs = json.loads((CODE / "config" / "targets.json").read_text())["industries"]; k = int(b.get("per_country", 2))
+    off = (n + 1) * k + 3
+    pairs = ",".join(f"{cc}:{segs[(off + i * 5 + j) % len(segs)]}" for i, cc in enumerate(codes) for j in range(k))
+    rounds = (n * k) // len(segs)                       # each full pass over the industries reads further down the map lists
+    limit = int(b.get("pair_limit", 300)) * (1 + rounds)
+    mins = max(8, min(int(b.get("minutes", 45)), int(left) - 8))
+    out = ROOT / "out" / f"{D}-{tag}"; t0 = _t.time()
+    try: sh(sys.executable, "-m", "glf.run", "--lane", "B", "--out", str(out), "--verify-via", "mac", "--known", str(ROOT / "known"), "--pairs", pairs,
+            "--per", "0", "--workers", str(b.get("workers", 16)), "--minutes", str(mins), "--pair-limit", str(limit), "--id-tag", tag)
+    except subprocess.CalledProcessError as e:
+        (vdir / f"{D}-{tag}.collected").write_text("error\n")
+        sheets_append("Run log", [[D, f"B batch {tag}", "29 countries", 0, "", "", "", f"batch error: {((e.stderr or '').strip().splitlines() or ['unknown'])[-1][:150]}", 0, 0]])
+        push(f"Global leads {D}-{tag}: batch error"); return True
+    took = (_t.time() - t0) / 60
+    leads = [json.loads(l) for l in (out / "leads.jsonl").read_text().splitlines() if l.strip()] if (out / "leads.jsonl").exists() else []
+    for r in leads: r["english_summary"] = r.get("english_summary") or summary(r)
+    if leads: write_request(vdir, f"{D}-{tag}", leads, out)       # also writes them to the Unchecked leads tab
+    (vdir / f"{D}-{tag}.collected").write_text(f"{len(leads)} found in {round(took)} min\n")
+    st = ROOT / "stats" / f"{D}-burst.json"; st.parent.mkdir(exist_ok=True)
+    tot = json.loads(st.read_text()) if st.exists() else {"batches": 0, "leads": 0, "minutes": 0}
+    tot["batches"] += 1; tot["leads"] += len(leads); tot["minutes"] = round(tot["minutes"] + took, 1)
+    tot["last"] = {"tag": tag, "leads": len(leads), "minutes": round(took, 1), "pair_limit": limit,
+                   "at": datetime.datetime.now(ZoneInfo("Asia/Dubai")).strftime("%Y-%m-%d %H:%M")}
+    st.write_text(json.dumps(tot, indent=1))
+    sheets_append("Run log", [[D, f"B batch {tag}", f"29 countries, {len(pairs.split(','))} pairs", len(leads), "", "", "",
+                               f"{round(took)} min; waiting for address check; running total {tot['leads']}", 0, 0]])
+    push(f"Global leads {D}-{tag}: {len(leads)} found in {round(took)} min (total {tot['leads']})")
+    return True
+
+def run_again():
+    """Start the next batch: the job's own account may run this job (no setting changes)."""
+    try:
+        import google.auth, google.auth.transport.requests
+        creds, proj = google.auth.default(scopes=["https://www.googleapis.com/auth/cloud-platform"])
+        creds.refresh(google.auth.transport.requests.Request())
+        proj = os.environ.get("GOOGLE_CLOUD_PROJECT") or proj or "project-e51f3b7b-a4f3-4d36-8c6"
+        r = requests.post(f"https://run.googleapis.com/v2/projects/{proj}/locations/us-central1/jobs/global-leads-finder:run",
+                          headers={"Authorization": f"Bearer {creds.token}"}, json={}, timeout=60)
+        print(f"next batch start: {r.status_code}", flush=True); return r.ok
+    except Exception as e:
+        print(f"next batch start failed: {type(e).__name__}", flush=True); return False
+
 def main():
     try: import gender_guesser  # noqa: F401  (free first-name dictionary for the named-person check)
     except ImportError: subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--root-user-action=ignore", "gender-guesser"], check=False)
@@ -345,6 +409,9 @@ def main():
         finish(); release_backlog(None)
         try: sync_unchecked()
         except Exception as e: print("unchecked sheet sync failed:", type(e).__name__)
+    if a.mode == "all" and burst_active():
+        if burst_run() and burst_active(): run_again()
+        return
     if a.mode in ("all", "collect"):
         from zoneinfo import ZoneInfo
         today = datetime.datetime.now(ZoneInfo("Asia/Dubai")).date()   # the run's date is Dubai's (09:13 Dubai)
