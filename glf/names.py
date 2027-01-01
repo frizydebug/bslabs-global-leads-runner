@@ -31,4 +31,9 @@ def is_person_name(name):
     if not 2 <= len(core) <= 4: return False
     if any(_norm(w).strip(".,'’-") in STOP for w in core): return False
     if any(not re.fullmatch(r"[A-ZÀ-Ý][a-zà-ÿ'’-]+", w) for w in core): return False
+    # 1 Jan test: "Peter Kornberg’s", "To Full-", "Warren Counties", "Ice Cream", "Barton Springs" passed; a real surname
+    # doesn't end in 's / - and isn't a plain place or food word
+    if re.search(r"(['’]s|-)$", core[-1]): return False
+    if _norm(core[-1]) in {"springs", "counties", "county", "cream", "full", "park", "beach", "valley", "city", "street", "road",
+                           "avenue", "lake", "hills", "heights", "village", "center", "centre", "square", "tours", "travel"}: return False
     return known_given(core[0])
