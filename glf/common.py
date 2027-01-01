@@ -31,8 +31,18 @@ def polite_get(s, url, timeout=20, tries=2, pause=1.0):
     last = None
     for i in range(tries):
         try:
-            r = s.get(url, timeout=timeout, allow_redirects=True)
-            if r.status_code == 429: time.sleep(5 * (i + 1)); continue
+            r = s.get(url, timeout=timeout, allow_redirects=True, stream=True)
+            if r.status_code == 429: r.close(); time.sleep(5 * (i + 1)); continue
+            # read at most 1.5 MB of a page, and only pages that are text: a big file or an endless stream once ran
+            # the 1 GiB Cloud job out of memory (1 Jan)
+            ctype = r.headers.get("Content-Type", "").lower()
+            if ctype and not any(x in ctype for x in ("text", "html", "xml", "json")):
+                r.close(); r._content = b""; r._content_consumed = True; return r
+            body, size = [], 0
+            for chunk in r.iter_content(65536):
+                body.append(chunk); size += len(chunk)
+                if size > 1_500_000: break
+            r.close(); r._content = b"".join(body); r._content_consumed = True
             return r
         except Exception as e:  # network errors are data, not crashes
             last = e; time.sleep(pause * (i + 1))

@@ -215,7 +215,7 @@ def collect(today):
     wk = today.isocalendar()[1] % 2
     # time budgets keep the run well inside the job's 60-minute limit and the free compute tier
     pairs, tmin = daily_pairs(today)
-    for lane, extra in (("A", ["--minutes", "8"]), ("B", ["--pairs", pairs, "--per", "0", "--workers", "24", "--minutes", str(tmin), "--pair-limit", "150"])):
+    for lane, extra in (("A", ["--minutes", "8"]), ("B", ["--pairs", pairs, "--per", "0", "--workers", "16", "--minutes", str(tmin), "--pair-limit", "150"])):
         parts = None
         if lane == "B" and not (ROOT / "handoff" / "verify" / f"{D}-Bgh.collected").exists():
             parts = Path(os.environ["GL_SHARDS_DIR"]) if os.environ.get("GL_SHARDS_DIR") else fetch_parts(D)

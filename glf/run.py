@@ -59,8 +59,10 @@ def lane_b(args, cfg, segs, known, s, outdir):
             # read the company sites in parallel (bulk), stopping at the time budget
             def _read(c):
                 if time.time() > slot_end: return (c, "late")
-                try: return (c, site.inspect(c, session()))
+                ss = session()
+                try: return (c, site.inspect(c, ss))
                 except Exception: return (c, None)
+                finally: ss.close()
             with ThreadPoolExecutor(max(1, args.workers)) as ex: read = list(ex.map(_read, fresh if not args.per else fresh[: args.per * 4]))
             for c0, c in read:
                 if args.per and got >= args.per: break
