@@ -70,7 +70,7 @@
   "name": "France",
   "lang": "French",
   "tz": "Europe/Paris",
-  "laneB": true
+  "laneB": false
  },
  "BE": {
   "name": "Belgium",
@@ -88,25 +88,25 @@
   "name": "Spain",
   "lang": "Spanish",
   "tz": "Europe/Madrid",
-  "laneB": true
+  "laneB": false
  },
  "PT": {
   "name": "Portugal",
   "lang": "Portuguese",
   "tz": "Europe/Lisbon",
-  "laneB": true
+  "laneB": false
  },
  "IT": {
   "name": "Italy",
   "lang": "Italian",
   "tz": "Europe/Rome",
-  "laneB": true
+  "laneB": false
  },
  "PL": {
   "name": "Poland",
   "lang": "Polish",
   "tz": "Europe/Warsaw",
-  "laneB": true
+  "laneB": false
  },
  "SE": {
   "name": "Sweden",
@@ -130,7 +130,7 @@
   "name": "Mexico",
   "lang": "Spanish",
   "tz": "America/Mexico_City",
-  "laneB": true
+  "laneB": false
  },
  "BR": {
   "name": "Brazil",
@@ -142,13 +142,13 @@
   "name": "Argentina",
   "lang": "Spanish",
   "tz": "America/Argentina/Buenos_Aires",
-  "laneB": true
+  "laneB": false
  },
  "CO": {
   "name": "Colombia",
   "lang": "Spanish",
   "tz": "America/Bogota",
-  "laneB": true
+  "laneB": false
  },
  "CL": {
   "name": "Chile",
@@ -160,19 +160,19 @@
   "name": "Germany",
   "lang": "German",
   "tz": "Europe/Berlin",
-  "laneB": false
+  "laneB": true
  },
  "AT": {
   "name": "Austria",
   "lang": "German",
   "tz": "Europe/Vienna",
-  "laneB": false
+  "laneB": true
  },
  "CH": {
   "name": "Switzerland",
-  "lang": "German, French or Italian (by canton)",
+  "lang": "German",
   "tz": "Europe/Zurich",
-  "laneB": false
+  "laneB": true
  },
  "SG": {
   "name": "Singapore",
@@ -185,7 +185,7 @@
   "name": "Philippines",
   "lang": "English",
   "tz": "Asia/Manila",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "KE": {
@@ -213,98 +213,98 @@
   "name": "Jamaica",
   "lang": "English",
   "tz": "America/Jamaica",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "MT": {
   "name": "Malta",
   "lang": "English",
   "tz": "Europe/Malta",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "PE": {
   "name": "Peru",
   "lang": "Spanish",
   "tz": "America/Lima",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "EC": {
   "name": "Ecuador",
   "lang": "Spanish",
   "tz": "America/Guayaquil",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "UY": {
   "name": "Uruguay",
   "lang": "Spanish",
   "tz": "America/Montevideo",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "CR": {
   "name": "Costa Rica",
   "lang": "Spanish",
   "tz": "America/Costa_Rica",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "PA": {
   "name": "Panama",
   "lang": "Spanish",
   "tz": "America/Panama",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "DO": {
   "name": "Dominican Republic",
   "lang": "Spanish",
   "tz": "America/Santo_Domingo",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "GT": {
   "name": "Guatemala",
   "lang": "Spanish",
   "tz": "America/Guatemala",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "PY": {
   "name": "Paraguay",
   "lang": "Spanish",
   "tz": "America/Asuncion",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "GR": {
   "name": "Greece",
   "lang": "Greek",
   "tz": "Europe/Athens",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "RO": {
   "name": "Romania",
   "lang": "Romanian",
   "tz": "Europe/Bucharest",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "CZ": {
   "name": "Czechia",
   "lang": "Czech",
   "tz": "Europe/Prague",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "HU": {
   "name": "Hungary",
   "lang": "Hungarian",
   "tz": "Europe/Budapest",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "FI": {
@@ -325,105 +325,151 @@
   "name": "Cyprus",
   "lang": "Greek",
   "tz": "Asia/Nicosia",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "HR": {
   "name": "Croatia",
   "lang": "Croatian",
   "tz": "Europe/Zagreb",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "SI": {
   "name": "Slovenia",
   "lang": "Slovenian",
   "tz": "Europe/Ljubljana",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "SK": {
   "name": "Slovakia",
   "lang": "Slovak",
   "tz": "Europe/Bratislava",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "BG": {
   "name": "Bulgaria",
   "lang": "Bulgarian",
   "tz": "Europe/Sofia",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "EE": {
   "name": "Estonia",
   "lang": "Estonian",
   "tz": "Europe/Tallinn",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "LV": {
   "name": "Latvia",
   "lang": "Latvian",
   "tz": "Europe/Riga",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "LT": {
   "name": "Lithuania",
   "lang": "Lithuanian",
   "tz": "Europe/Vilnius",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "TR": {
   "name": "Turkey",
   "lang": "Turkish",
   "tz": "Europe/Istanbul",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "BH": {
   "name": "Bahrain",
   "lang": "English",
   "tz": "Asia/Bahrain",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "OM": {
   "name": "Oman",
   "lang": "English",
   "tz": "Asia/Muscat",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "JO": {
   "name": "Jordan",
   "lang": "English",
   "tz": "Asia/Amman",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "EG": {
   "name": "Egypt",
   "lang": "English",
   "tz": "Africa/Cairo",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "MA": {
   "name": "Morocco",
   "lang": "English",
   "tz": "Africa/Casablanca",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
  },
  "TN": {
   "name": "Tunisia",
   "lang": "English",
   "tz": "Africa/Tunis",
-  "laneB": true,
+  "laneB": false,
   "added": "2026-12-31 (owner: 100,000 companies a run)"
+ },
+ "MY": {
+  "name": "Malaysia",
+  "lang": "Malay",
+  "tz": "Asia/Kuala_Lumpur",
+  "laneB": true
+ },
+ "HK": {
+  "name": "Hong Kong",
+  "lang": "Chinese (Traditional)",
+  "tz": "Asia/Hong_Kong",
+  "laneB": true
+ },
+ "_list": {
+  "codes": [
+   "US",
+   "CA",
+   "GB",
+   "IE",
+   "NL",
+   "DE",
+   "SE",
+   "CH",
+   "NO",
+   "DK",
+   "LU",
+   "AT",
+   "BE",
+   "FI",
+   "AE",
+   "SA",
+   "QA",
+   "KW",
+   "SG",
+   "MY",
+   "HK",
+   "ZA",
+   "NG",
+   "GH",
+   "KE",
+   "AU",
+   "NZ",
+   "BR",
+   "CL"
+  ],
+  "why": "Owner, 1 Jan 2027: 'Go with the 29' - fixed list of countries replaces worldwide; includes DE, AT, CH for companies too (was buyer posts only)."
  }
 }

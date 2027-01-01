@@ -36,7 +36,7 @@ def lane_b(args, cfg, segs, known, s, outdir):
     leads, excluded = [], []
     comp = set(segs["competitors"])
     for cc in args.countries:
-        if not cfg[cc]["laneB"]: excluded.append({"country": cc, "reason": "Lane B not run here (DE/AT/CH rule)"}); continue
+        if not cfg[cc]["laneB"]: excluded.append({"country": cc, "reason": "not on the owner's 29-country list"}); continue
         for seg in [x for x in segs["segments"] if x["id"] in args.segments]:
             if time.time() > args.deadline: excluded.append({"country": cc, "segment": seg["id"], "reason": "time budget reached, not searched today"}); continue
             try: cands = osm.fetch(cc, seg["osm"], limit=args.per * 8 if args.per else args.pair_limit, s=s)
@@ -104,7 +104,10 @@ def main():
     if a.lane == "B": leads, excl = lane_b(a, cfg, segs, known, s, out)
     else:
         leads, excl = [], []
+        allowed = set(cfg.get("_list", {}).get("codes", []))
         for r in lane_a.collect(14, s):
+            cc = (r.get("country_code") or "").upper()
+            if allowed and cc and cc not in allowed: excl.append({**r, "reason": "outside the owner's 29-country list"}); continue
             if r.get("email") and known.hit("", r["email"]): excl.append({**r, "reason": "duplicate"}); continue
             r.update({"email_check": "Pending: bulk check in your outreach engine" if r.get("email") else "No email (reply on the platform)", "needs_summary": True,
                       "dup": "New", "company": r.get("company", ""), "fit": 3}); leads.append(r)

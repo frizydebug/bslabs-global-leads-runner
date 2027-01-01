@@ -11,7 +11,8 @@ ROOT = Path(os.environ.get("GL_DATA") or CODE)                     # the private
 sys.path.insert(0, str(CODE))
 from glf.common import session, polite_get
 SHEET = os.environ.get("SHEET_ID") or ((ROOT / "config" / "sheet_id").read_text().strip() if (ROOT / "config" / "sheet_id").exists() else "")
-WEEKDAY = {0: "GB,IE,US,CA", 1: "AU,NZ,ZA,AE", 2: "FR,BE,NL", 3: "ES,PT,IT,MX", 4: "BR,AR,CO,CL", 5: "SA,QA,KW,PL", 6: "SE,NO,DK"}
+# Owner, 1 Jan 2027 ("Go with the 29"): only these 29 countries, each once a week
+WEEKDAY = {0: "US,CA,GB,IE", 1: "AU,NZ,SG,MY,HK", 2: "DE,AT,CH,LU", 3: "NL,BE,SE,NO", 4: "DK,FI,BR,CL", 5: "AE,SA,QA,KW", 6: "ZA,NG,GH,KE"}
 SEGS = {0: "dental,law,accounting,realestate", 1: "clinic,hotel,insurance,cars,property"}
 
 def sh(*a):
