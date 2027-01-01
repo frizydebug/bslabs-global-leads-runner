@@ -84,36 +84,39 @@ def lane_b(args, cfg, segs, known, s, outdir):
                 finally: ss.close()
             with ThreadPoolExecutor(max(1, args.workers)) as ex: read = list(ex.map(_read, fresh if not args.per else fresh[: args.per * 4]))
             for c0, c in read:
-                if args.per and got >= args.per: break
-                if c == "late": continue
-                if not c: excluded.append({"company": "", "website": "", "reason": "site down, parked or closed to crawlers"}); continue
-                if c.get("abandoned"): excluded.append({**c, "reason": f"site looks abandoned ({c['abandoned']}), engine rule"}); continue
-                person, mail, kind = pick_contact(c, seg)
-                if not person and cc in registries.LOOKUP:
-                    regs = registries.LOOKUP[cc](c, s)
-                    if regs: person = {"name": regs[0]["name"], "role": regs[0]["role"], "source": regs[0]["source"]}
-                agent = [x[1] for x in c["signs"] if x[0] == "agent"]; web = [x[1] for x in c["signs"] if x[0] == "site"]
-                strong = [x for x in agent if not x.startswith("No ")]
-                if not mail: excluded.append({**c, "reason": "no printed email"}); continue
-                if mail["email"].split("@")[1].startswith("pec.") or PUBLIC.search(c.get("company") or ""):
-                    excluded.append({**c, "reason": "public body or certified-mail (PEC) address, not a buyer"}); continue
-                if person and not is_person_name(person["name"]): person = None
-                person = person or {"name": "", "role": "", "source": ""}   # owner, 30 Dec: named person first, company greeting if none
-                if known.hit(c["website"], mail["email"]): excluded.append({**c, "reason": "duplicate"}); continue
-                status, why = precheck(mail["email"])
-                if status == "bad": excluded.append({**c, "reason": f"email: {why}"}); continue
-                if status == "hold" and kind != "personal": excluded.append({**c, "reason": f"email: {why}"}); continue
-                if len(agent) < 2 and not strong: excluded.append({**c, "reason": "no clear agent sign"}); continue
-                fit = min(5, 2 + len(strong) + (1 if not c["chat"] and not c["booking"] else 0))
-                r = {"lane": "B", "source_url": c["source_url"], "company": c["company"], "contact_name": person["name"], "contact_role": person["role"],
-                     "email": mail["email"], "email_kind": kind, "email_source_url": mail.get("source", ""), "website": c["final_url"], "country": cfg[cc]["name"],
-                     "city": c.get("city", ""), "country_code": cc, "language": cfg[cc]["lang"], "tz": cfg[cc]["tz"], "segment": seg["name"],
-                     "need": seg.get("need") or f"{seg['name'].split(': ')[-1].capitalize()} that answers and books enquiries instantly, at any hour.",
-                     "signs_of_need": "; ".join(agent + web), "service_page_url": seg["page"], "fit": fit,
-                     "fit_reason": f"{len(strong)} clear agent sign(s); chat: {', '.join(c['chat']) or 'none'}; booking: {', '.join(c['booking']) or 'none'}",
-                     "email_check": "Pending: bulk check in your outreach engine" + (" (free-mail)" if mail.get("free_mail") else ""),
-                     "dup": "New: not in your lead sheets (engine check at import)", "pages_read": c["pages_read"], "needs_summary": True}
-                leads.append(r); known.add(c["website"], mail["email"]); got += 1
+              try:   # 1 Jan: one odd address (no @) crashed a whole batch; a bad site now costs only itself
+                  if args.per and got >= args.per: break
+                  if c == "late": continue
+                  if not c: excluded.append({"company": "", "website": "", "reason": "site down, parked or closed to crawlers"}); continue
+                  if c.get("abandoned"): excluded.append({**c, "reason": f"site looks abandoned ({c['abandoned']}), engine rule"}); continue
+                  person, mail, kind = pick_contact(c, seg)
+                  if not person and cc in registries.LOOKUP:
+                      regs = registries.LOOKUP[cc](c, s)
+                      if regs: person = {"name": regs[0]["name"], "role": regs[0]["role"], "source": regs[0]["source"]}
+                  agent = [x[1] for x in c["signs"] if x[0] == "agent"]; web = [x[1] for x in c["signs"] if x[0] == "site"]
+                  strong = [x for x in agent if not x.startswith("No ")]
+                  if not mail or "@" not in (mail.get("email") or ""): excluded.append({**c, "reason": "no printed email"}); continue
+                  if mail["email"].split("@")[1].startswith("pec.") or PUBLIC.search(c.get("company") or ""):
+                      excluded.append({**c, "reason": "public body or certified-mail (PEC) address, not a buyer"}); continue
+                  if person and not is_person_name(person["name"]): person = None
+                  person = person or {"name": "", "role": "", "source": ""}   # owner, 30 Dec: named person first, company greeting if none
+                  if known.hit(c["website"], mail["email"]): excluded.append({**c, "reason": "duplicate"}); continue
+                  status, why = precheck(mail["email"])
+                  if status == "bad": excluded.append({**c, "reason": f"email: {why}"}); continue
+                  if status == "hold" and kind != "personal": excluded.append({**c, "reason": f"email: {why}"}); continue
+                  if len(agent) < 2 and not strong: excluded.append({**c, "reason": "no clear agent sign"}); continue
+                  fit = min(5, 2 + len(strong) + (1 if not c["chat"] and not c["booking"] else 0))
+                  r = {"lane": "B", "source_url": c["source_url"], "company": c["company"], "contact_name": person["name"], "contact_role": person["role"],
+                       "email": mail["email"], "email_kind": kind, "email_source_url": mail.get("source", ""), "website": c["final_url"], "country": cfg[cc]["name"],
+                       "city": c.get("city", ""), "country_code": cc, "language": cfg[cc]["lang"], "tz": cfg[cc]["tz"], "segment": seg["name"],
+                       "need": seg.get("need") or f"{seg['name'].split(': ')[-1].capitalize()} that answers and books enquiries instantly, at any hour.",
+                       "signs_of_need": "; ".join(agent + web), "service_page_url": seg["page"], "fit": fit,
+                       "fit_reason": f"{len(strong)} clear agent sign(s); chat: {', '.join(c['chat']) or 'none'}; booking: {', '.join(c['booking']) or 'none'}",
+                       "email_check": "Pending: bulk check in your outreach engine" + (" (free-mail)" if mail.get("free_mail") else ""),
+                       "dup": "New: not in your lead sheets (engine check at import)", "pages_read": c["pages_read"], "needs_summary": True}
+                  leads.append(r); known.add(c["website"], mail["email"]); got += 1
+              except Exception as e:
+                excluded.append({"company": (c or {}).get("company", "") if isinstance(c, dict) else "", "reason": f"skipped: {type(e).__name__}"})
     return leads, excluded
 
 def main():
