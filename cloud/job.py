@@ -356,13 +356,16 @@ def burst_run():
     # every lookup) and finds 0 in 45 minutes. Check first; if none answers, fail fast so Cloud Run retries the task on another machine.
     attempt = int(os.environ.get("CLOUD_RUN_TASK_ATTEMPT", "0"))
     try:
-        from glf.osm import MIRRORS
-        ok = False
-        for u in MIRRORS:
-            try:
-                r = requests.get(u.replace("/interpreter", "/status"), timeout=12); ok = r.status_code < 500
-            except Exception: ok = False
-            if ok: break
+        from glf.osm import MIRRORS, OVERPASS_UA
+        def probe():
+            # a real, tiny map query: 2 Jan the status page answered while every real query timed out
+            for u in MIRRORS:
+                try:
+                    r = requests.post(u, data={"data": "[out:json][timeout:10];node(1);out;"}, timeout=20, headers={"User-Agent": OVERPASS_UA})
+                    if r.status_code == 200: return True
+                except Exception: pass
+            return False
+        ok = probe()
         if not ok and attempt < 2:
             print(f"task {TASK}: map servers unreachable from this machine (attempt {attempt}); retrying on another", flush=True)
             sys.exit(3)
@@ -370,10 +373,9 @@ def burst_run():
             # 2 Jan 01:00: the free map servers stopped answering Google Cloud after 4 rounds. Don't hammer them: wait politely
             # (one check every 3 minutes, up to 30 minutes), then let the next round try again.
             import time as _w
-            for _ in range(10):
-                _w.sleep(180)
-                try: ok = requests.get(MIRRORS[0].replace("/interpreter", "/status"), timeout=12).status_code < 500
-                except Exception: ok = False
+            for _ in range(6):
+                _w.sleep(300)
+                ok = probe()
                 if ok: break
             if not ok:
                 print(f"task {TASK}: map servers still unreachable; waiting for the next round", flush=True)
