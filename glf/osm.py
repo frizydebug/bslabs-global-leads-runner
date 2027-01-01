@@ -4,25 +4,28 @@ OVERPASS = "https://overpass-api.de/api/interpreter"
 
 def query(cc, tags, limit=400):
     parts = "".join(f'nwr["{k}"="{v}"]["website"](area.a);nwr["{k}"="{v}"]["contact:website"](area.a);' for k, v in tags)
-    return f'[out:json][timeout:90];area["ISO3166-1"="{cc}"][admin_level=2]->.a;({parts});out tags center {limit};'
+    return f'[out:json][timeout:60];area["ISO3166-1"="{cc}"][admin_level=2]->.a;({parts});out tags center {limit};'
 
 # Overpass refuses browser-like and library User-Agents with 406 (seen 30 Dec); it wants a plain app name with a contact page.
 OVERPASS_UA = "bslabs-global-leads/1.0 (+https://webdevdesignz.com)"
 
 MIRRORS = [OVERPASS, "https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter"]
 
-def fetch(cc, tags, limit=400, s=None):
-    """Free public map servers: back off when busy (429/504), then try the other free mirrors."""
+def fetch(cc, tags, limit=400, s=None, budget=None):
+    """Free public map servers: back off when busy (429/504), then try another free mirror. budget (seconds) caps the whole
+    lookup, so one slow country can't use up the day's time (1 Jan test: big-country lookups ate 35 minutes)."""
     import time
-    s = s or session(); last = None
+    s = s or session(); last = None; end = time.time() + budget if budget else float("inf")
     for url in MIRRORS:
         for i in range(2):
+            left = end - time.time()
+            if left < 10: raise last or TimeoutError("map lookup budget used")
             try:
-                r = s.post(url, data={"data": query(cc, tags, limit)}, timeout=100, headers={"User-Agent": OVERPASS_UA})
+                r = s.post(url, data={"data": query(cc, tags, limit)}, timeout=min(100, left), headers={"User-Agent": OVERPASS_UA})
             except Exception as e:
-                last = e; time.sleep(10); continue
+                last = e; time.sleep(min(10, max(0, end - time.time()))); continue
             if r.status_code in (429, 502, 503, 504):
-                last = Exception(f"{r.status_code} busy"); time.sleep(15 * (i + 1)); continue
+                last = Exception(f"{r.status_code} busy"); time.sleep(min(15 * (i + 1), max(0, end - time.time()))); continue
             r.raise_for_status()
             return parse(r.json(), cc)
     raise last or Exception("map servers unavailable")

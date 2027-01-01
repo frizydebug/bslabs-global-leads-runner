@@ -46,7 +46,8 @@ def lane_b(args, cfg, segs, known, s, outdir):
         if time.time() > args.deadline: excluded.append({"country": cc, "segment": seg["id"], "reason": "time budget reached, not searched today"}); continue
         # each pair gets an equal share of what's left, so the first countries can't use up the whole day
         if True:
-            try: cands = osm.fetch(cc, seg["osm"], limit=args.per * 8 if args.per else args.pair_limit, s=s)
+            share = (args.deadline - time.time()) / (len(pairs) - n) if args.deadline != float("inf") else None
+            try: cands = osm.fetch(cc, seg["osm"], limit=args.per * 8 if args.per else args.pair_limit, s=s, budget=max(30, share * 0.5) if share else None)
             except Exception as e: excluded.append({"country": cc, "segment": seg["id"], "reason": f"OpenStreetMap error: {type(e).__name__}"}); continue
             # the reading share starts once the map lookup is back (1 Jan test: slow lookups ate whole shares and nothing was read)
             slot_end = min(args.deadline, time.time() + (args.deadline - time.time()) / (len(pairs) - n)) if args.deadline != float("inf") else float("inf")
