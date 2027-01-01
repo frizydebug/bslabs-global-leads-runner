@@ -350,6 +350,8 @@ def burst_run():
     got = burst_active()
     if not got: return False
     b, left = got
+    if TASK >= int(b.get("parallel", NT)):
+        print(f"task {TASK}: not needed this round (parallel {b.get('parallel')})", flush=True); return True
     # 1-2 Jan: now and then one parallel task lands on a machine that can't reach the free map servers at all (ConnectTimeout on
     # every lookup) and finds 0 in 45 minutes. Check first; if none answers, fail fast so Cloud Run retries the task on another machine.
     attempt = int(os.environ.get("CLOUD_RUN_TASK_ATTEMPT", "0"))
@@ -364,6 +366,18 @@ def burst_run():
         if not ok and attempt < 2:
             print(f"task {TASK}: map servers unreachable from this machine (attempt {attempt}); retrying on another", flush=True)
             sys.exit(3)
+        if not ok:
+            # 2 Jan 01:00: the free map servers stopped answering Google Cloud after 4 rounds. Don't hammer them: wait politely
+            # (one check every 3 minutes, up to 30 minutes), then let the next round try again.
+            import time as _w
+            for _ in range(10):
+                _w.sleep(180)
+                try: ok = requests.get(MIRRORS[0].replace("/interpreter", "/status"), timeout=12).status_code < 500
+                except Exception: ok = False
+                if ok: break
+            if not ok:
+                print(f"task {TASK}: map servers still unreachable; waiting for the next round", flush=True)
+                return True
     except SystemExit: raise
     except Exception: pass
     import time as _t

@@ -11,11 +11,17 @@ OVERPASS_UA = "bslabs-global-leads/1.0 (+https://webdevdesignz.com)"
 
 MIRRORS = [OVERPASS, "https://overpass.kumi.systems/api/interpreter", "https://overpass.private.coffee/api/interpreter"]
 
+_LAST, GAP = 0.0, 20.0
+
 def fetch(cc, tags, limit=400, s=None, budget=None):
     """Free public map servers: back off when busy (429/504), then try another free mirror. budget (seconds) caps the whole
     lookup, so one slow country can't use up the day's time (1 Jan test: big-country lookups ate 35 minutes)."""
     import time
     s = s or session(); last = None; end = time.time() + budget if budget else float("inf")
+    global _LAST
+    wait = _LAST + GAP - time.time()          # polite pacing: at most one map query every GAP seconds per machine
+    if wait > 0: time.sleep(min(wait, max(0, end - time.time() - 10)))
+    _LAST = time.time()
     for url in MIRRORS:
         for i in range(2):
             left = end - time.time()
