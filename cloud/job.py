@@ -333,6 +333,8 @@ def finish():
     if done_any: push("Global leads: finished " + "; ".join(done_any))
     print("finished:", done_any or "nothing pending")
 
+import time as _time0
+T_START = _time0.time()
 TASK = int(os.environ.get("CLOUD_RUN_TASK_INDEX", "0")); NT = max(1, int(os.environ.get("CLOUD_RUN_TASK_COUNT", "1")))
 
 def burst_active():
@@ -393,7 +395,9 @@ def burst_run():
     pairs = ",".join(f"{cc}:{segs[(off + i * 5 + j) % len(segs)]}" for i, cc in enumerate(codes) for j in range(k))
     rounds = (n * NT * k) // len(segs)                       # each full pass over the industries reads further down the map lists
     limit = int(b.get("pair_limit", 300)) * (1 + rounds)
-    mins = max(8, min(int(b.get("minutes", 45)), int(left) - 8))
+    import time as _tt
+    used = (_tt.time() - T_START) / 60          # the task has 60 minutes in all, waiting for the map servers included
+    mins = max(5, min(int(b.get("minutes", 45)), int(left) - 8, int(50 - used)))
     out = ROOT / "out" / f"{D}-{tag}"; t0 = _t.time()
     try: sh(sys.executable, "-m", "glf.run", "--lane", "B", "--out", str(out), "--verify-via", "mac", "--known", str(ROOT / "known"), "--pairs", pairs,
             "--per", "0", "--workers", str(b.get("workers", 16)), "--minutes", str(mins), "--pair-limit", str(limit), "--id-tag", tag)
