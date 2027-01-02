@@ -394,7 +394,7 @@ def burst_run():
     off = (n * NT + TASK) * k + 3
     pairs = ",".join(f"{cc}:{segs[(off + i * 5 + j) % len(segs)]}" for i, cc in enumerate(codes) for j in range(k))
     rounds = (n * NT * k) // len(segs)                       # each full pass over the industries reads further down the map lists
-    limit = int(b.get("pair_limit", 300)) * (1 + rounds)
+    limit = min(600, int(b.get("pair_limit", 300)) * (1 + rounds))   # bigger map queries weigh on the free servers
     import time as _tt
     used = (_tt.time() - T_START) / 60          # the task has 60 minutes in all, waiting for the map servers included
     mins = max(5, min(int(b.get("minutes", 45)), int(left) - 8, int(50 - used)))
